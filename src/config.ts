@@ -29,6 +29,7 @@ export const PHYSICS = {
 // `player.attackHitbox` is live. A press during a swing (or shortly after it ends)
 // carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
+  damage: 50, // HP removed from an enemy per connected sword hit
   combo: [
     {
       duration: 0.3, // s, full swing including recovery
@@ -83,6 +84,30 @@ export const DASH = {
 
 // Collision box of the player (the sprite itself is 32x24, anchored bottom-center).
 export const PLAYER_SIZE = { w: 10, h: 20 } as const;
+
+// Player health and how getting bumped by an enemy feels.
+export const PLAYER_VITALS = {
+  maxHealth: 100, // shown in the HUD bar as "health/100"
+  invulnTime: 1.0, // s of blinking immunity after taking a hit
+  hurtTime: 0.18, // s of lost control while knockback carries you
+  knockbackX: 130, // px/s away from the enemy
+  knockbackY: -170, // px/s upward pop
+  flashTime: 0.12, // s the hero flashes red when hurt
+} as const;
+
+// Mushroom enemy tuning. It patrols the ground, turns at walls/ledges, and
+// takes two sword hits (100 HP / 50 damage) to squash.
+export const MUSHROOM = {
+  size: { w: 12, h: 13 }, // hitbox, bottom-center anchored to the 16x16 frame
+  walkSpeed: 26, // px/s
+  health: 100,
+  contactDamage: 10, // player HP lost when a live mushroom touches the hero
+  hurtTime: 0.22, // s staggered after a non-lethal hit
+  hurtKnockbackX: 90, // px/s away from the attacker
+  hurtKnockbackY: -120, // px/s upward pop
+  flashTime: 0.12, // s the mushroom flashes white when hit by the sword
+  deathTime: 0.4, // s the death animation plays before the enemy is removed
+} as const;
 
 // Named colors shared with the sprite generator and manifest. Edit palette.json.
 export const COLORS = palette;

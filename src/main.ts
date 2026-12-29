@@ -1,16 +1,41 @@
-import { VIEW_W, VIEW_H, FIXED_DT, MAX_FRAME_TIME, PLAYER_SIZE } from "./config";
+import {
+  ATTACK,
+  COLORS,
+  FIXED_DT,
+  MAX_FRAME_TIME,
+  MUSHROOM,
+  PLAYER_SIZE,
+  PLAYER_VITALS,
+  VIEW_H,
+  VIEW_W,
+} from "./config";
 import { Input } from "./input";
 import { LEVEL, Level } from "./level";
-import { Player } from "./player";
+import { Player, type Rect } from "./player";
+import { Mushroom } from "./enemy";
 import { Camera } from "./camera";
-import { loadSpriteSheet, drawAnimation, SpriteSheet } from "./sprites";
-import { makeSky, drawBackground, drawTiles, drawSlash, drawDashTrail } from "./render";
+import { loadSpriteSheet, makeTintedSheet, drawAnimation, SpriteSheet } from "./sprites";
+import {
+  makeSky,
+  drawBackground,
+  drawTiles,
+  drawSlash,
+  drawDashTrail,
+  drawEnemies,
+  drawHud,
+  drawDamageNumbers,
+  type DamageNumber,
+} from "./render";
 
 declare global {
   interface Window {
     /** Debug handle for poking at the game from the browser console. */
-    __game?: { player: Player; camera: Camera; level: Level };
+    __game?: { player: Player; camera: Camera; level: Level; enemies: Mushroom[] };
   }
+}
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -33,19 +58,41 @@ fitCanvas();
 
 async function start(): Promise<void> {
   let sheet: SpriteSheet;
+  let mushroomSheet: SpriteSheet;
   try {
-    sheet = await loadSpriteSheet(`${import.meta.env.BASE_URL}sprites/player.json`);
+    [sheet, mushroomSheet] = await Promise.all([
+      loadSpriteSheet(`${import.meta.env.BASE_URL}sprites/player.json`),
+      loadSpriteSheet(`${import.meta.env.BASE_URL}sprites/mushroom.json`),
+    ]);
   } catch (err) {
     statusEl.textContent = `Could not load sprites (${(err as Error).message}). Run "npm run sprites:placeholder", then reload.`;
     throw err;
   }
+
+  // Silhouette copies for hit flashes: white when the player lands a hit, red when hurt.
+  const playerFlashSheet = makeTintedSheet(sheet, COLORS.wine);
+  const mushroomFlashSheet = makeTintedSheet(mushroomSheet, COLORS.white);
 
   const input = new Input(window);
   const player = new Player();
   const camera = new Camera();
   const sky = makeSky();
   const level = LEVEL;
-  window.__game = { player, camera, level };
+  const damageNumbers: DamageNumber[] = [];
+  const spawnDamage = (x: number, y: number, amount: number, color: string): void => {
+    damageNumbers.push({ x, y, text: `-${amount}`, color, age: 0, life: 0.55, vy: -24 });
+  };
+  const enemies: Mushroom[] = [];
+  const resetEnemies = (): void => {
+    enemies.length = 0;
+    for (const spawn of level.enemySpawns) {
+      const enemy = new Mushroom();
+      enemy.spawnAt(spawn.x, spawn.y);
+      enemies.push(enemy);
+    }
+  };
+  resetEnemies();
+  window.__game = { player, camera, level, enemies };
 
   let showDebug = false;
   let jumpLatch = false;
@@ -61,6 +108,8 @@ async function start(): Promise<void> {
 
   function restart(): void {
     player.spawnAt(level.spawn.x, level.spawn.y);
+    resetEnemies();
+    damageNumbers.length = 0;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
   restart();
@@ -75,6 +124,7 @@ async function start(): Promise<void> {
     ctx.save();
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
+    drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies);
 
     // The sprite frame is bottom-center anchored to the hitbox.
     const dx = Math.round(player.x) - sheet.frameWidth / 2;
@@ -90,11 +140,27 @@ async function start(): Promise<void> {
       if (sheet.animations[comboAnim]) anim = comboAnim;
     }
     drawDashTrail(ctx, sheet, player);
-    drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
+    // Red silhouette flash while hurt; otherwise blink during post-hit immunity.
+    const blink = player.invulnTimer > 0 && Math.floor(elapsed * 20) % 2 === 0;
+    if (player.flashTimer > 0) {
+      drawAnimation(ctx, playerFlashSheet, anim, animTime, dx, dy, player.facing === -1);
+    } else if (!blink) {
+      drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
+    }
     drawSlash(ctx, player);
+    drawDamageNumbers(ctx, damageNumbers);
     ctx.restore();
 
+    drawHud(ctx, player.health, PLAYER_VITALS.maxHealth);
+
     if (showDebug) {
+      // Enemy hitboxes
+      for (const enemy of enemies) {
+        if (enemy.isDead) continue;
+        const box = enemy.hitbox;
+        ctx.strokeStyle = "#38b764";
+        ctx.strokeRect(Math.round(box.x) - camX + 0.5, Math.round(box.y) - camY + 0.5, box.w - 1, box.h - 1);
+      }
       // Player hitbox
       ctx.strokeStyle = "#ff3366";
       ctx.lineWidth = 1;
@@ -151,6 +217,51 @@ async function start(): Promise<void> {
       attackLatch = false;
       dashLatch = false;
       player.update(FIXED_DT, stepInput, level);
+      for (const enemy of enemies) enemy.update(FIXED_DT, level);
+
+      // Sword hits: one hit per enemy per swing.
+      const sword = player.attackHitbox;
+      if (sword) {
+        for (const enemy of enemies) {
+          if (enemy.isDead) continue;
+          if (!rectsOverlap(sword, enemy.hitbox)) continue;
+          const dealt = enemy.takeHit(ATTACK.damage, player.x, player.attackId);
+          // White popup = damage dealt by the player.
+          if (dealt > 0) spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
+        }
+      }
+
+      // Enemy contact damages the player (with knockback + i-frames).
+      const playerBox: Rect = {
+        x: player.x - PLAYER_SIZE.w / 2,
+        y: player.y - PLAYER_SIZE.h,
+        w: PLAYER_SIZE.w,
+        h: PLAYER_SIZE.h,
+      };
+      for (const enemy of enemies) {
+        if (enemy.isDead) continue;
+        if (!rectsOverlap(playerBox, enemy.hitbox)) continue;
+        const dealt = player.takeDamage(MUSHROOM.contactDamage, enemy.x);
+        if (dealt > 0) {
+          // Red popup = damage taken by the player.
+          spawnDamage(player.x, player.y - PLAYER_SIZE.h - 4, dealt, COLORS.wine);
+          if (player.health <= 0) player.respawn();
+        }
+      }
+
+      // Drop enemies whose squash animation has finished.
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        if (enemies[i].isGone) enemies.splice(i, 1);
+      }
+
+      // Float damage popups upward and drop expired ones.
+      for (let i = damageNumbers.length - 1; i >= 0; i--) {
+        const number = damageNumbers[i];
+        number.age += FIXED_DT;
+        number.y += number.vy * FIXED_DT;
+        if (number.age >= number.life) damageNumbers.splice(i, 1);
+      }
+
       if (player.justRespawned) {
         player.justRespawned = false;
         camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);

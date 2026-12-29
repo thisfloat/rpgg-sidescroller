@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "sprites:placeholder": "node scripts/make-placeholder-sprite.mjs"
+    "sprites:placeholder": "node scripts/make-placeholder-sprite.mjs && node scripts/make-mushroom-sprite.mjs",
+    "sprites:player": "node scripts/make-placeholder-sprite.mjs",
+    "sprites:mushroom": "node scripts/make-mushroom-sprite.mjs"
   },
   "devDependencies": {
     "typescript": "^7.1.2",

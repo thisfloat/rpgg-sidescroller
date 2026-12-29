@@ -1,0 +1,223 @@
+import { MUSHROOM, PHYSICS, TILE } from "./config";
+import { Level, ONEWAY, SOLID, isSolid, tileAt } from "./level";
+import type { Rect } from "./player";
+
+export type MushroomState = "walk" | "hurt" | "dead";
+
+const EPS = 1e-4;
+
+function approach(value: number, target: number, maxDelta: number): number {
+  if (value < target) return Math.min(value + maxDelta, target);
+  if (value > target) return Math.max(value - maxDelta, target);
+  return value;
+}
+
+/** A patrolling mushroom: turns at walls and ledges, staggers when hit, squashes when out of HP. */
+export class Mushroom {
+  /** Hitbox bottom-center, world px. */
+  x = 0;
+  y = 0;
+  vx = 0;
+  vy = 0;
+  facing: 1 | -1 = -1;
+  onGround = false;
+  state: MushroomState = "walk";
+  health: number = MUSHROOM.health;
+  /** Time since spawn/hurt, drives animation. */
+  animTime = 0;
+  /** Seconds into the death animation (0 while alive). */
+  deadTimer = 0;
+  /** Seconds left showing the white "took a hit" silhouette flash. */
+  flashTimer = 0;
+  /** Sword swing id that last hit this enemy, so one swing only hits once. */
+  lastAttackId = -1;
+
+  private hurtTimer = 0;
+
+  get halfW(): number {
+    return MUSHROOM.size.w / 2;
+  }
+  get height(): number {
+    return MUSHROOM.size.h;
+  }
+
+  get isDead(): boolean {
+    return this.state === "dead";
+  }
+
+  /** True once the death animation has played out and the enemy can be removed. */
+  get isGone(): boolean {
+    return this.state === "dead" && this.deadTimer >= MUSHROOM.deathTime;
+  }
+
+  get hitbox(): Rect {
+    return {
+      x: this.x - this.halfW,
+      y: this.y - this.height,
+      w: MUSHROOM.size.w,
+      h: MUSHROOM.size.h,
+    };
+  }
+
+  spawnAt(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = -1;
+    this.onGround = false;
+    this.state = "walk";
+    this.health = MUSHROOM.health;
+    this.animTime = 0;
+    this.deadTimer = 0;
+    this.flashTimer = 0;
+    this.lastAttackId = -1;
+    this.hurtTimer = 0;
+  }
+
+  /**
+   * Apply sword damage. Returns the HP actually lost (0 if this swing already
+   * hit or the mushroom is dead) so the caller can show the damage number.
+   * Non-lethal hits knock it away from `fromX` and briefly stagger it.
+   */
+  takeHit(damage: number, fromX: number, attackId: number): number {
+    if (this.state === "dead" || this.lastAttackId === attackId) return 0;
+    this.lastAttackId = attackId;
+    const applied = Math.min(damage, this.health);
+    this.health -= applied;
+    this.flashTimer = MUSHROOM.flashTime;
+    if (this.health <= 0) {
+      this.health = 0;
+      this.state = "dead";
+      this.deadTimer = 0;
+      this.vx = 0;
+      this.vy = 0;
+      return applied;
+    }
+    const dir = this.x >= fromX ? 1 : -1;
+    this.state = "hurt";
+    this.hurtTimer = MUSHROOM.hurtTime;
+    this.facing = dir === 1 ? -1 : 1; // turn to face the attacker
+    this.vx = dir * MUSHROOM.hurtKnockbackX;
+    this.vy = MUSHROOM.hurtKnockbackY;
+    this.onGround = false;
+    return applied;
+  }
+
+  update(dt: number, level: Level): void {
+    this.animTime += dt;
+    this.flashTimer = Math.max(0, this.flashTimer - dt);
+
+    if (this.state === "dead") {
+      this.deadTimer += dt;
+      return;
+    }
+
+    if (this.state === "hurt") {
+      this.hurtTimer -= dt;
+      this.vx = approach(this.vx, 0, 260 * dt);
+      if (this.hurtTimer <= 0) {
+        this.hurtTimer = 0;
+        this.state = "walk";
+      }
+    } else {
+      this.vx = this.facing * MUSHROOM.walkSpeed;
+    }
+
+    this.vy = Math.min(this.vy + PHYSICS.gravity * dt, PHYSICS.maxFallSpeed);
+    const hitWall = this.moveX(this.vx * dt, level);
+    this.moveY(this.vy * dt, level);
+
+    if (this.state === "walk") {
+      if (hitWall) {
+        this.facing = this.facing === 1 ? -1 : 1;
+      } else if (this.onGround && !this.hasGroundAhead(level)) {
+        // Don't walk off ledges — turn around at the edge.
+        this.facing = this.facing === 1 ? -1 : 1;
+      }
+    }
+
+    // If it somehow ends up out of the world (e.g. spawned over a pit), kill it quietly.
+    if (this.y > level.pixelHeight + 48) {
+      this.state = "dead";
+      this.deadTimer = MUSHROOM.deathTime;
+    }
+  }
+
+  /** Is the tile under the next step walkable? Used for ledge detection. */
+  private hasGroundAhead(level: Level): boolean {
+    const aheadX = this.x + this.facing * (this.halfW + 2);
+    const tx = Math.floor(aheadX / TILE);
+    if (tx < 0 || tx >= level.width) return false;
+    const ty = Math.floor((this.y + 1) / TILE);
+    const t = tileAt(level, tx, ty);
+    return t === SOLID || t === ONEWAY;
+  }
+
+  /** Move horizontally against solid tiles. Returns true if a wall blocked movement. */
+  private moveX(dx: number, level: Level): boolean {
+    if (dx === 0) return false;
+    let nx = this.x + dx;
+    const half = this.halfW;
+    const ty0 = Math.floor((this.y - this.height) / TILE);
+    const ty1 = Math.floor((this.y - EPS) / TILE);
+    let hitWall = false;
+
+    if (dx > 0) {
+      const tx = Math.floor((nx + half) / TILE);
+      for (let ty = ty0; ty <= ty1; ty++) {
+        if (isSolid(level, tx, ty)) {
+          nx = tx * TILE - half - EPS;
+          hitWall = true;
+          break;
+        }
+      }
+    } else {
+      const tx = Math.floor((nx - half) / TILE);
+      for (let ty = ty0; ty <= ty1; ty++) {
+        if (isSolid(level, tx, ty)) {
+          nx = (tx + 1) * TILE + half;
+          hitWall = true;
+          break;
+        }
+      }
+    }
+    this.x = nx;
+    return hitWall;
+  }
+
+  /** Move vertically with tile collision (solid + one-way platforms). */
+  private moveY(dy: number, level: Level): void {
+    let ny = this.y + dy;
+    const half = this.halfW;
+    const tx0 = Math.floor((this.x - half) / TILE);
+    const tx1 = Math.floor((this.x + half - EPS) / TILE);
+    const prevBottom = this.y;
+
+    this.onGround = false;
+
+    if (dy >= 0) {
+      const ty = Math.floor(ny / TILE);
+      const topEdge = ty * TILE;
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const t = tileAt(level, tx, ty);
+        if (t === SOLID || (t === ONEWAY && prevBottom <= topEdge + EPS)) {
+          ny = topEdge;
+          this.vy = 0;
+          this.onGround = true;
+          break;
+        }
+      }
+    } else {
+      const ty = Math.floor((ny - this.height) / TILE);
+      for (let tx = tx0; tx <= tx1; tx++) {
+        if (isSolid(level, tx, ty)) {
+          ny = (ty + 1) * TILE + this.height;
+          this.vy = 0;
+          break;
+        }
+      }
+    }
+    this.y = ny;
+  }
+}

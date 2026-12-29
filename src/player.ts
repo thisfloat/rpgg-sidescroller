@@ -1,4 +1,4 @@
-import { ATTACK, DASH, PHYSICS, PLAYER_SIZE, TILE } from "./config";
+import { ATTACK, DASH, PHYSICS, PLAYER_SIZE, PLAYER_VITALS, TILE } from "./config";
 import { Level, SOLID, ONEWAY, tileAt, isSolid } from "./level";
 
 export interface PlayerInput {
@@ -53,6 +53,8 @@ export class Player {
   attackTime = 0;
   /** Zero-based index of the current/last sword combo hit (0, 1, or 2). */
   comboStep = 0;
+  /** Increments on every new swing so an enemy is only hit once per swing. */
+  attackId = 0;
   /** Seconds elapsed in the current dash (0 when not dashing). */
   dashTime = 0;
   /** Seconds until the next dash is allowed (0 = ready). */
@@ -61,7 +63,14 @@ export class Player {
   afterimages: Afterimage[] = [];
   /** Set for one step when the player fell out of the world; main loop snaps the camera. */
   justRespawned = false;
+  /** Remaining HP (0 triggers a respawn). */
+  health: number = PLAYER_VITALS.maxHealth;
+  /** Seconds of post-hit immunity left (the hero blinks while > 0). */
+  invulnTimer = 0;
+  /** Seconds left showing the red "took damage" silhouette flash. */
+  flashTimer = 0;
 
+  private hurtTimer = 0;
   private coyote = 0;
   private buffer = 0;
   private jumping = false;
@@ -136,6 +145,10 @@ export class Player {
     this.dashCooldown = 0;
     this.afterimages = [];
     this.justRespawned = false;
+    this.health = PLAYER_VITALS.maxHealth;
+    this.invulnTimer = 0;
+    this.flashTimer = 0;
+    this.hurtTimer = 0;
     this.coyote = 0;
     this.buffer = 0;
     this.jumping = false;
@@ -155,12 +168,48 @@ export class Player {
   respawn(): void {
     this.spawnAt(this.safeX, this.safeY);
     this.justRespawned = true;
+    // Brief mercy window so respawning on top of an enemy isn't an instant re-hit.
+    this.invulnTimer = PLAYER_VITALS.invulnTime;
+  }
+
+  /**
+   * Lose `amount` health from a hit coming from `fromX`, knocking back and
+   * interrupting any swing/dash. Returns the HP actually lost (0 if ignored)
+   * so the caller can show the damage number.
+   */
+  takeDamage(amount: number, fromX: number): number {
+    if (this.invulnTimer > 0 || this.hurtTimer > 0) return 0;
+    const applied = Math.min(amount, this.health);
+    this.health -= applied;
+    this.invulnTimer = PLAYER_VITALS.invulnTime;
+    this.flashTimer = PLAYER_VITALS.flashTime;
+    this.hurtTimer = PLAYER_VITALS.hurtTime;
+    const dir = this.x >= fromX ? 1 : -1;
+    this.vx = dir * PLAYER_VITALS.knockbackX;
+    this.vy = PLAYER_VITALS.knockbackY;
+    this.onGround = false;
+    this.jumping = false;
+    // Getting hit interrupts whatever you were doing and drops buffered inputs.
+    this.attacking = false;
+    this.attackTime = 0;
+    this.comboStep = 0;
+    this.comboResetTimer = 0;
+    this.attackBuffer = 0;
+    this.attackRestartDelay = 0;
+    this.dashing = false;
+    this.dashTime = 0;
+    this.dashBuffer = 0;
+    return applied;
   }
 
   update(dt: number, input: PlayerInput, level: Level): void {
     this.animTime += dt;
 
     // ---- timers: dash cooldown + fading dash afterimages ------------------------
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.flashTimer = Math.max(0, this.flashTimer - dt);
+    this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     for (const ghost of this.afterimages) ghost.age += dt;
     while (this.afterimages.length > 0 && this.afterimages[0].age >= this.afterimages[0].life) {
@@ -171,12 +220,12 @@ export class Player {
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     // Turn before starting a swing/dash so a same-step press goes the way you pressed.
     // Swings and dashes lock facing until they finish.
-    if (dir !== 0 && !this.attacking && !this.dashing) this.facing = dir > 0 ? 1 : -1;
+    if (dir !== 0 && !this.attacking && !this.dashing && controllable) this.facing = dir > 0 ? 1 : -1;
 
     // A press during a swing is remembered until the swing finishes (plus any
     // post-finisher pause and the usual buffer) and chains into the next hit.
     // A press after a swing has a short grace period to continue the combo.
-    if (input.attackPressed) {
+    if (input.attackPressed && controllable) {
       let wait = 0;
       if (this.attacking) {
         wait = Math.max(0, this.attackDef.duration - this.attackTime);
@@ -222,7 +271,7 @@ export class Player {
 
     // Same buffering idea for the dash. It can't start mid-swing; a dash that was
     // buffered near the end of a swing fires as soon as the swing finishes.
-    this.dashBuffer = input.dashPressed ? DASH.bufferTime : Math.max(0, this.dashBuffer - dt);
+    this.dashBuffer = input.dashPressed && controllable ? DASH.bufferTime : Math.max(0, this.dashBuffer - dt);
     if (this.dashing) {
       this.dashTime += dt;
       if (this.dashTime >= DASH.duration) this.endDash();
@@ -248,6 +297,9 @@ export class Player {
     // ---- horizontal movement -------------------------------------------------
     if (this.dashing) {
       this.vx = this.dashDir * DASH.speed;
+    } else if (!controllable) {
+      // Knocked back: let the knockback slide without steering input.
+      this.vx = approach(this.vx, 0, PHYSICS.airDecel * dt);
     } else if (dir !== 0 && (!this.attacking || dir === this.facing)) {
       // Facing is locked mid-swing; pressing the other way brakes instead of turning.
       const accel = this.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
@@ -261,10 +313,10 @@ export class Player {
     // Coyote time: still allow a jump for a moment after walking off a ledge.
     this.coyote = this.onGround ? PHYSICS.coyoteTime : Math.max(0, this.coyote - dt);
     // Jump buffer: remember a jump press for a moment before touching the ground.
-    this.buffer = input.jumpPressed ? PHYSICS.jumpBufferTime : Math.max(0, this.buffer - dt);
+    this.buffer = input.jumpPressed && controllable ? PHYSICS.jumpBufferTime : Math.max(0, this.buffer - dt);
 
     // No jumping out of a dash; a press near the end is buffered and fires on the next step.
-    if (this.buffer > 0 && this.coyote > 0 && !this.dashing) {
+    if (this.buffer > 0 && this.coyote > 0 && !this.dashing && controllable) {
       this.vy = -PHYSICS.jumpSpeed;
       this.buffer = 0;
       this.coyote = 0;
@@ -323,6 +375,7 @@ export class Player {
   /** Begin a sword combo hit (zero-based step), locking facing until it chains or ends. */
   private startAttack(step: number): void {
     this.attacking = true;
+    this.attackId += 1;
     this.comboStep = step;
     this.attackTime = 0;
     this.attackBuffer = 0;

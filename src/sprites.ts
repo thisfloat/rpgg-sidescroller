@@ -8,8 +8,10 @@ export interface AnimationDef {
   loop: boolean;
 }
 
+export type SpriteImage = HTMLImageElement | HTMLCanvasElement;
+
 export interface SpriteSheet {
-  image: HTMLImageElement;
+  image: SpriteImage;
   frameWidth: number;
   frameHeight: number;
   animations: Record<string, AnimationDef>;
@@ -49,6 +51,23 @@ export async function loadSpriteSheet(manifestUrl: string): Promise<SpriteSheet>
     frameHeight: manifest.frameHeight,
     animations: manifest.animations,
   };
+}
+
+/**
+ * Makes a solid-color silhouette copy of a sheet (same frame grid + animations),
+ * used for brief hit flashes: white when the player lands a hit, red when hurt.
+ */
+export function makeTintedSheet(sheet: SpriteSheet, color: string): SpriteSheet {
+  const canvas = document.createElement("canvas");
+  canvas.width = sheet.image.width;
+  canvas.height = sheet.image.height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sheet.image, 0, 0);
+  ctx.globalCompositeOperation = "source-in";
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return { ...sheet, image: canvas };
 }
 
 /** Draws (col, row) of the sheet so its top-left lands at (dx, dy). */

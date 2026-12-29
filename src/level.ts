@@ -11,6 +11,7 @@ export interface Level {
   pixelHeight: number;
   tiles: Uint8Array; // row-major, width * height
   spawn: { x: number; y: number }; // player hitbox bottom-center, world px
+  enemySpawns: { x: number; y: number }[]; // mushroom feet, world px
 }
 
 const SEGMENT_W = 20;
@@ -18,7 +19,7 @@ const SEGMENT_H = 16;
 
 // The level is a list of 20x16-tile segments laid side by side.
 //   .  empty        #  solid ground       =  one-way platform (jump up through it)
-//   P  player spawn
+//   P  player spawn M  mushroom enemy spawn
 // Edit the picture below — every row must be exactly 20 characters wide.
 const SEGMENTS: string[] = [
   // A — spawn, flat ground, first platform
@@ -35,7 +36,7 @@ const SEGMENTS: string[] = [
   ....................
   ....................
   ..........====......
-  ...P................
+  ...P...........M....
   ####################
   ####################
   ####################
@@ -54,7 +55,7 @@ const SEGMENTS: string[] = [
   ....................
   ........===.........
   .....===......####..
-  ..............####..
+  .........M....####..
   ####...#############
   ####...#############
   ####...#############
@@ -92,7 +93,7 @@ const SEGMENTS: string[] = [
   ....................
   ........===.........
   ...===........===...
-  ....................
+  ...............M....
   ####################
   ####################
   ####################
@@ -111,7 +112,7 @@ const SEGMENTS: string[] = [
   ....................
   ................####
   ...............#####
-  ..............######
+  ....M.........######
   ####################
   ####################
   ####################
@@ -127,7 +128,7 @@ const SEGMENTS: string[] = [
   ....................
   ....................
   ....................
-  ....................
+  ....M...........M...
   #########...########
   #########...########
   #########...########
@@ -163,6 +164,7 @@ export function buildLevel(segments: string[] = SEGMENTS): Level {
   const height = SEGMENT_H;
   const tiles = new Uint8Array(width * height);
   let spawn: { x: number; y: number } | null = null;
+  const enemySpawns: { x: number; y: number }[] = [];
 
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
@@ -171,6 +173,7 @@ export function buildLevel(segments: string[] = SEGMENTS): Level {
       if (ch === "#") tile = SOLID;
       else if (ch === "=") tile = ONEWAY;
       else if (ch === "P") spawn = { x: (tx + 0.5) * TILE, y: (ty + 1) * TILE };
+      else if (ch === "M") enemySpawns.push({ x: (tx + 0.5) * TILE, y: (ty + 1) * TILE });
       else if (ch !== ".") throw new Error(`Unknown level character "${ch}" at tile ${tx},${ty}`);
       tiles[ty * width + tx] = tile;
     }
@@ -185,6 +188,7 @@ export function buildLevel(segments: string[] = SEGMENTS): Level {
     pixelHeight: height * TILE,
     tiles,
     spawn,
+    enemySpawns,
   };
 }
 

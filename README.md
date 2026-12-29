@@ -17,7 +17,9 @@ Other scripts:
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type-check (`tsc --noEmit`) and build to `dist/` |
 | `npm run preview` | Serve the production build |
-| `npm run sprites:placeholder` | Regenerate `public/sprites/player.png` + `player.json` from `scripts/make-placeholder-sprite.mjs` |
+| `npm run sprites:placeholder` | Regenerate all placeholder sheets (player + mushroom) |
+| `npm run sprites:player` | Regenerate `public/sprites/player.png` + `player.json` |
+| `npm run sprites:mushroom` | Regenerate `public/sprites/mushroom.png` + `mushroom.json` |
 
 **Controls:** `← →` move · `↑` / `Z` jump (hold for a higher jump) · `X` sword attack · `Left Shift` dash · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
 
@@ -34,8 +36,10 @@ Other scripts:
 - A 6-screen test level with gaps, platform hops, stairs and a bottomless pit. Falling in a pit respawns you at the last solid ground you stood on.
 - Sword attack (`X` / `J`): a 3-hit combo that works on the ground or in the air, locks facing while swinging, and lets you keep moving forward. Hit 1 is a 0.30 s down-slash, hit 2 a 0.28 s rising backhand, and hit 3 a 0.42 s finisher with extra reach, a wider gold slash arc and a bigger hitbox. Pressing attack during a swing (or within 0.32 s after it ends) chains into the next hit; after hit 3 there is a 0.25 s pause before the combo can restart, and letting the grace period lapse resets the combo. Each hit has its own active window (`player.attackHitbox`), and the 4-frame windup → slash → follow-through → recovery animation restarts on every hit. `F2` draws the live sword hitbox in gold.
 - Dash (`Left Shift`): a 0.16 s, gravity-free horizontal burst (~3.4 tiles) in the direction you're holding, or your facing direction if nothing is held. It works on the ground and once per airtime (touching the ground refreshes it), locks facing for its duration, ends at normal run speed (holding the direction keeps you running, letting go brakes to a stop), ends early against a wall, and has a 0.28 s cooldown after it finishes. A press made during the cooldown (or late in a sword swing) is buffered for 0.1 s. Dashing leaves a short trail of fading afterimages; the dash row in the sprite sheet animates it.
-- Data-driven sprite animation: the game knows nothing about the hero except a PNG + JSON manifest.
-- Placeholder art generated in code: 32×24 hero (with room for the sword), 6 animations (idle, run, jump, fall, attack, dash), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`.
+- First enemy — the **mushroom**: patrols the ground and turns around at walls and ledges. It has 100 HP and takes 2 sword hits of 50 (each hit knocks it back and staggers it; one swing only hits once), then squashes and pops into spores. Touching a live mushroom costs 10 of the player's 100 HP, knocks the player back, interrupts attacks/dashes and grants 1 s of blinking invulnerability; at 0 HP you respawn at your last safe ground with full health. Six mushrooms are placed around the level (`M` in the level art). The first one waits just past the spawn platform. `F2` draws enemy hitboxes in green.
+- **HP bar + hit feedback:** the top-left HUD is a 100/100 HP bar with a crisp pixel-font readout. Hits flash the damaged sprite and pop a floating damage number: white `-50` on an enemy hit by the player, red `-10` when the player takes damage (the hero also flashes red).
+- Data-driven sprite animation: the game knows nothing about the hero or mushrooms except a PNG + JSON manifest.
+- Placeholder art generated in code: 32×24 hero (with room for the sword), 6 animations (idle, run, jump, fall, attack, dash), 16×16 mushroom (idle, walk, hurt, death), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`, the mushroom in `scripts/make-mushroom-sprite.mjs`.
 
 ## Project layout
 
@@ -45,16 +49,20 @@ index.html                   page shell, hint line, canvas
 public/sprites/
   player.png                 4x6 grid of 32x24 frames (generated placeholder — paint over it!)
   player.json                animation manifest
-scripts/make-placeholder-sprite.mjs   draws the placeholder sheet and writes the PNG (no dependencies)
+  mushroom.png               4x4 grid of 16x16 frames (generated placeholder — paint over it!)
+  mushroom.json              animation manifest
+scripts/make-placeholder-sprite.mjs   draws the placeholder hero sheet (no dependencies)
+scripts/make-mushroom-sprite.mjs      draws the placeholder mushroom sheet (no dependencies)
 src/
-  config.ts                  resolution, fixed timestep, ALL physics + attack + dash tuning numbers
+  config.ts                  resolution, fixed timestep, ALL physics + attack + dash + enemy + health tuning numbers
   input.ts                   key bindings, held/pressed state
-  level.ts                   the level as ASCII art + tile queries
-  player.ts                  movement, jump rules, sword swing + hitbox, dash, tile collision, respawn
+  level.ts                   the level as ASCII art + tile queries + enemy spawns
+  player.ts                  movement, jump rules, sword swing + hitbox, dash, health/hurt, tile collision, respawn
+  enemy.ts                   mushroom patrol AI, hit reactions, death
   camera.ts                  deadzone + look-ahead camera
   sprites.ts                 sprite sheet loader + animation playback
-  render.ts                  sky, clouds, parallax hills, tiles, slash arc, dash afterimages
-  main.ts                    game loop, wiring, debug overlay
+  render.ts                  sky, clouds, parallax hills, tiles, slash arc, dash afterimages, enemies, HP bar HUD, damage numbers
+  main.ts                    game loop, wiring, combat, debug overlay
 ```
 
 ## Replacing the hero with your own art
@@ -92,14 +100,28 @@ Open `public/sprites/player.png` in **Pixelorama**, **LibreSprite**, **Aseprite*
 
 Change `frames`, `fps`, `row` or `frameWidth`/`frameHeight` to match your sheet — no code changes needed. The state names `idle`, `run`, `jump`, `fall`, `attack`, `dash` are what `player.ts` selects between. The attack row plays a windup, rising slash, follow-through and recovery; the game draws the slash arc separately in `render.ts` and uses each combo hit's `activeStart` / `activeEnd` for the hitbox, so keep those in sync with your attack frame timing. If you add optional `attack1`, `attack2` and `attack3` rows to the manifest, each combo hit plays its own row; otherwise they all share `attack`. The dash row loops for the duration of the dash and is also used for the afterimage trail; if your manifest has no `dash` entry the game falls back to the `run` frames, so older sheets still load.
 
+### Mushroom art
+
+`public/sprites/mushroom.png` is a 4×4 grid of **16 × 16 px** frames, drawn facing **right**, feet on the bottom row, body centered at x = 8. Its hitbox is 12 × 13 px, bottom-center anchored to the frame. Animations in `public/sprites/mushroom.json`:
+
+| Animation | Row | Frames | FPS | Loop |
+| --- | --- | --- | --- | --- |
+| `idle` | 0 | 2 | 3 | yes |
+| `walk` | 1 | 4 | 8 | yes |
+| `hurt` | 2 | 1 | 1 | no |
+| `death` | 3 | 4 | 10 | no (0.4 s, matches `MUSHROOM.deathTime`) |
+
+Repaint over it any way you like — same palette constraint, same manifest structure. The enemy code only selects between `idle`, `walk`, `hurt` and `death`.
+
 ## Tuning and editing
 
 - **Feel:** every number (run speed, gravity, jump velocity, jump cut, coyote time, jump buffer, accelerations) is in `PHYSICS` in `src/config.ts`. Save → the browser hot-reloads.
 - **Sword:** `ATTACK` in `src/config.ts` holds the 3-hit `combo` array (per-hit duration, active hitbox window, and hitbox extents: `near`/`far` in front of the player's center, `top`/`bottom` above the feet), plus the input buffer, combo-reset grace period and post-finisher restart delay. The slash arcs' pixel colors and geometry live in `render.ts` (`SLASHES`, one per combo hit).
 - **Dash:** `DASH` in `src/config.ts` holds dash duration, speed, cooldown, input buffer, and how often/long the afterimages are dropped and how fast they fade. Total dash distance is `duration * speed`.
-- **Level:** `SEGMENTS` in `src/level.ts` is ASCII art — each segment is 16 rows × 20 columns, laid side by side. `.` empty, `#` solid, `=` one-way platform, `P` spawn. Rows are validated on load with a clear error if a row is the wrong length.
-- **Palette:** `palette.json`. Renaming a color breaks references; changing a hex value re-colors everything (tiles and sky pick it up automatically; re-run `npm run sprites:placeholder` to recolor the placeholder hero, or just repaint your own sheet).
-- **Console:** `window.__game` exposes `{ player, camera, level }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window).
+- **Enemies & health:** `MUSHROOM` in `src/config.ts` holds the mushroom hitbox size, patrol speed, 100 HP, contact damage, hit stagger/knockback, flash time and death time. `PLAYER_VITALS` holds max HP (100), invulnerability time, knockback, hurt flash time and how long the player loses control after a hit. `ATTACK.damage` (50) is the sword damage per connected hit.
+- **Level:** `SEGMENTS` in `src/level.ts` is ASCII art — each segment is 16 rows × 20 columns, laid side by side. `.` empty, `#` solid, `=` one-way platform, `P` player spawn, `M` mushroom spawn. Rows are validated on load with a clear error if a row is the wrong length.
+- **Palette:** `palette.json`. Renaming a color breaks references; changing a hex value re-colors everything (tiles and sky pick it up automatically; re-run `npm run sprites:placeholder` to recolor the placeholder hero and mushroom, or just repaint your own sheets).
+- **Console:** `window.__game` exposes `{ player, camera, level, enemies }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window); each enemy exposes `health` and `state`.
 
 ## Where this is headed (the plan)
 

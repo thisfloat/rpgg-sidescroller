@@ -1,6 +1,7 @@
 import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
+import type { Mushroom } from "./enemy";
 import { drawAnimation, type SpriteSheet } from "./sprites";
 
 // ---------------------------------------------------------------- helpers ---
@@ -380,6 +381,140 @@ export function drawDashTrail(ctx: CanvasRenderingContext2D, sheet: SpriteSheet,
     );
   }
   ctx.restore();
+}
+
+// ------------------------------------------------------------- enemies ---
+
+/**
+ * Draws living/dying mushrooms. Call inside the camera-translated context,
+ * before the hero so the player stays readable in front of enemies.
+ */
+export function drawEnemies(
+  ctx: CanvasRenderingContext2D,
+  sheet: SpriteSheet,
+  flashSheet: SpriteSheet,
+  enemies: Mushroom[],
+): void {
+  for (const enemy of enemies) {
+    if (enemy.isGone) continue;
+    let anim = "walk";
+    let t = enemy.animTime;
+    if (enemy.state === "dead") {
+      anim = "death";
+      t = enemy.deadTimer;
+    } else if (enemy.state === "hurt") {
+      anim = "hurt";
+      t = 0;
+    } else if (!enemy.onGround || Math.abs(enemy.vx) <= 1) {
+      anim = "idle";
+    }
+    // White silhouette for a moment when the player's sword connects.
+    const activeSheet = enemy.flashTimer > 0 ? flashSheet : sheet;
+    const dx = Math.round(enemy.x) - activeSheet.frameWidth / 2;
+    const dy = Math.round(enemy.y) - activeSheet.frameHeight;
+    drawAnimation(ctx, activeSheet, anim, t, dx, dy, enemy.facing === -1);
+  }
+}
+
+// --------------------------------------------------------- pixel font + HUD ---
+
+// Minimal 3x5 pixel font so HUD numbers and damage popups stay crisp at 320x180.
+const GLYPHS: Record<string, string[]> = {
+  "0": ["111", "101", "101", "101", "111"],
+  "1": ["010", "110", "010", "010", "111"],
+  "2": ["111", "001", "111", "100", "111"],
+  "3": ["111", "001", "111", "001", "111"],
+  "4": ["101", "101", "111", "001", "001"],
+  "5": ["111", "100", "111", "001", "111"],
+  "6": ["111", "100", "111", "101", "111"],
+  "7": ["111", "001", "001", "001", "001"],
+  "8": ["111", "101", "111", "101", "111"],
+  "9": ["111", "101", "111", "001", "111"],
+  "-": ["000", "000", "111", "000", "000"],
+  "/": ["001", "001", "010", "100", "100"],
+};
+
+function pixelTextWidth(text: string): number {
+  return text.length * 4 - 1;
+}
+
+/** Draws text with the 3x5 pixel font; `(x, y)` is the top-left of the text. */
+function drawPixelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color: string,
+  shadow: string | null = COLORS.ink,
+): void {
+  if (shadow) {
+    drawPixelText(ctx, text, x + 1, y + 1, shadow, null);
+  }
+  ctx.fillStyle = color;
+  for (let i = 0; i < text.length; i++) {
+    const glyph = GLYPHS[text[i]];
+    if (!glyph) continue;
+    const gx = x + i * 4;
+    for (let row = 0; row < glyph.length; row++) {
+      for (let col = 0; col < glyph[row].length; col++) {
+        if (glyph[row][col] === "1") ctx.fillRect(gx + col, y + row, 1, 1);
+      }
+    }
+  }
+}
+
+/** Draws the player's HP bar + "health/max" readout in the top-left corner. */
+export function drawHud(ctx: CanvasRenderingContext2D, health: number, maxHealth: number): void {
+  const hp = Math.max(0, Math.round(health));
+  const max = Math.max(1, Math.round(maxHealth));
+  const x = 7;
+  const y = 7;
+  const barW = 56;
+  const barH = 7;
+
+  // Frame
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 1, y - 1, barW + 2, barH + 2);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, y, barW, barH);
+
+  // Fill
+  const ratio = Math.min(1, Math.max(0, hp / max));
+  const innerW = barW - 2;
+  const fillW = Math.round(innerW * ratio);
+  if (fillW > 0) {
+    ctx.fillStyle = ratio > 0.5 ? COLORS.leaf : ratio > 0.25 ? COLORS.gold : COLORS.ember;
+    ctx.fillRect(x + 1, y + 1, fillW, barH - 2);
+    ctx.fillStyle = COLORS.white;
+    ctx.fillRect(x + 1, y + 1, Math.max(1, fillW - 1), 1);
+  }
+
+  drawPixelText(ctx, `${hp}/${max}`, x + barW + 5, y + 1, COLORS.white);
+}
+
+// --------------------------------------------------------- damage numbers ---
+
+export interface DamageNumber {
+  x: number;
+  y: number;
+  /** Displayed text, e.g. "-50". */
+  text: string;
+  color: string;
+  age: number;
+  life: number;
+  vy: number;
+}
+
+/**
+ * Floating hit numbers. White = damage dealt by the player to an enemy,
+ * red = damage the player took. Call inside the camera-translated context.
+ */
+export function drawDamageNumbers(ctx: CanvasRenderingContext2D, numbers: DamageNumber[]): void {
+  for (const number of numbers) {
+    const x = Math.round(number.x - pixelTextWidth(number.text) / 2);
+    const y = Math.round(number.y);
+    drawPixelText(ctx, number.text, x, y, number.color);
+  }
 }
 
 /** Draws visible tiles. Call inside a context already translated by (-camX, -camY). */
