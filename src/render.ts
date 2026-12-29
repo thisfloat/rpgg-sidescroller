@@ -903,7 +903,11 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
     { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },
     { label: "MANA", value: `${mana}/${maxMana}`, color: COLORS.sky },
     { label: "EXP", value: `${exp}/${maxExp}`, color: COLORS.gold },
-    { label: "SWORD DAMAGE", value: `${ATTACK.damage}`, color: COLORS.cream },
+    {
+      label: "SWORD DAMAGE",
+      value: ATTACK.combo.map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`).join("/"),
+      color: COLORS.cream,
+    },
     { label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice },
   ];
 

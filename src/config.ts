@@ -30,9 +30,10 @@ export const PHYSICS = {
 // `player.attackHitbox` is live. A press during a swing (or shortly after it ends)
 // carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
-  damage: 10, // HP removed from an enemy per connected sword hit
+  damage: 10, // base HP removed per connected sword hit (before per-hit multiplier)
   combo: [
     {
+      damageMultiplier: 1,
       duration: 0.3, // s, full swing including recovery
       activeStart: 0.07, // s from swing start when the blade starts hitting
       activeEnd: 0.21, // s from swing start when the blade stops hitting
@@ -46,6 +47,7 @@ export const ATTACK = {
       lungeTime: 0.05,
     },
     {
+      damageMultiplier: 1.25,
       duration: 0.28,
       activeStart: 0.06,
       activeEnd: 0.19,
@@ -60,6 +62,7 @@ export const ATTACK = {
     },
     {
       // Finisher: a slower, wider swing with extra reach.
+      damageMultiplier: 2,
       duration: 0.42,
       activeStart: 0.1,
       activeEnd: 0.28,
@@ -185,7 +188,7 @@ export const EXP_ORB = {
 } as const;
 
 // Mushroom enemy tuning. It patrols the ground, turns at walls/ledges, and
-// takes five sword hits (50 HP / 10 damage) to squash.
+// takes a full sword combo plus one hit (50 HP) to squash.
 export const MUSHROOM = {
   size: { w: 12, h: 13 }, // hitbox, bottom-center anchored to the 16x16 frame
   walkSpeed: 26, // px/s

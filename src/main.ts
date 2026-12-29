@@ -1,5 +1,4 @@
 import {
-  ATTACK,
   COLORS,
   FIXED_DT,
   LEVEL_UP,
@@ -343,7 +342,7 @@ async function start(): Promise<void> {
         for (const enemy of enemies) {
           if (enemy.isDead) continue;
           if (!rectsOverlap(sword, enemy.hitbox)) continue;
-          const dealt = enemy.takeHit(ATTACK.damage, player.x, player.attackId);
+          const dealt = enemy.takeHit(player.attackDamage, player.x, player.attackId);
           // White popup = damage dealt by the player.
           if (dealt > 0) {
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);

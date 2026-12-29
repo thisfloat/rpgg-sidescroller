@@ -151,6 +151,11 @@ export class Player {
     return ATTACK.combo.length;
   }
 
+  /** Damage dealt by the current combo hit, floored to a whole number. */
+  get attackDamage(): number {
+    return Math.floor(ATTACK.damage * this.attackDef.damageMultiplier);
+  }
+
   /** True only while the blade can hit things (the middle of the swing). */
   get isAttackActive(): boolean {
     const { activeStart, activeEnd } = this.attackDef;
