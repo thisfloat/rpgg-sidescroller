@@ -2,9 +2,13 @@ import { MUSHROOM, PHYSICS, TILE } from "./config";
 import { Level, ONEWAY, SOLID, isSolid, tileAt } from "./level";
 import type { Rect } from "./player";
 
-export type MushroomState = "walk" | "hurt" | "dead";
+export type MushroomState = "walk" | "idle" | "hurt" | "dead";
 
 const EPS = 1e-4;
+
+function randomRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
 
 function approach(value: number, target: number, maxDelta: number): number {
   if (value < target) return Math.min(value + maxDelta, target);
@@ -35,6 +39,9 @@ export class Mushroom {
   spawnIndex = -1;
 
   private hurtTimer = 0;
+  /** Seconds left before the next walk/idle transition (walkTimer while walking). */
+  private walkTimer = 0;
+  private idleTimer = 0;
 
   get halfW(): number {
     return MUSHROOM.size.w / 2;
@@ -75,6 +82,8 @@ export class Mushroom {
     this.flashTimer = 0;
     this.lastAttackId = -1;
     this.hurtTimer = 0;
+    this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
+    this.idleTimer = 0;
   }
 
   /**
@@ -99,6 +108,7 @@ export class Mushroom {
     const dir = this.x >= fromX ? 1 : -1;
     this.state = "hurt";
     this.hurtTimer = MUSHROOM.hurtTime;
+    this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
     this.facing = dir === 1 ? -1 : 1; // turn to face the attacker
     this.vx = dir * MUSHROOM.hurtKnockbackX;
     this.vy = MUSHROOM.hurtKnockbackY;
@@ -122,8 +132,22 @@ export class Mushroom {
         this.hurtTimer = 0;
         this.state = "walk";
       }
+    } else if (this.state === "idle") {
+      this.vx = 0;
+      this.idleTimer -= dt;
+      if (this.idleTimer <= 0) {
+        this.idleTimer = 0;
+        this.state = "walk";
+        this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
+      }
     } else {
       this.vx = this.facing * MUSHROOM.walkSpeed;
+      this.walkTimer -= dt;
+      if (this.walkTimer <= 0) {
+        this.state = "idle";
+        this.idleTimer = randomRange(MUSHROOM.pauseMin, MUSHROOM.pauseMax);
+        this.vx = 0;
+      }
     }
 
     this.vy = Math.min(this.vy + PHYSICS.gravity * dt, PHYSICS.maxFallSpeed);
