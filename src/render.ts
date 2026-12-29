@@ -489,6 +489,24 @@ function drawHudBar(
   }
 }
 
+/** Draws pixel text with a 1px outline on all sides (no drop shadow). */
+function drawPixelTextOutlined(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color: string,
+  outline: string,
+): void {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      drawPixelText(ctx, text, x + dx, y + dy, outline, null);
+    }
+  }
+  drawPixelText(ctx, text, x, y, color, null);
+}
+
 /** Draws the player's HP, mana and EXP bars in the top-left corner. */
 export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
   const hp = Math.max(0, Math.round(player.health));
@@ -521,7 +539,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
     ctx.fillRect(x, expY, expFillW, expBarH);
   }
   const expText = `${exp}/${maxExp}`;
-  drawPixelText(ctx, expText, Math.round((VIEW_W - pixelTextWidth(expText)) / 2), expY, COLORS.white);
+  drawPixelTextOutlined(
+    ctx,
+    expText,
+    Math.round((VIEW_W - pixelTextWidth(expText)) / 2),
+    expY,
+    COLORS.white,
+    COLORS.night,
+  );
 }
 
 // --------------------------------------------------------- damage numbers ---
