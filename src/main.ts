@@ -12,6 +12,7 @@ import { Input } from "./input";
 import { LEVEL, Level } from "./level";
 import { Player, type Rect } from "./player";
 import { Mushroom } from "./enemy";
+import { ExpOrb, spawnExpOrbs } from "./pickup";
 import { Camera } from "./camera";
 import { loadSpriteSheet, makeTintedSheet, drawAnimation, SpriteSheet } from "./sprites";
 import {
@@ -21,6 +22,7 @@ import {
   drawSlash,
   drawDashTrail,
   drawEnemies,
+  drawExpOrbs,
   drawHud,
   drawDamageNumbers,
   type DamageNumber,
@@ -29,7 +31,7 @@ import {
 declare global {
   interface Window {
     /** Debug handle for poking at the game from the browser console. */
-    __game?: { player: Player; camera: Camera; level: Level; enemies: Mushroom[] };
+    __game?: { player: Player; camera: Camera; level: Level; enemies: Mushroom[]; orbs: ExpOrb[] };
   }
 }
 
@@ -88,10 +90,14 @@ async function start(): Promise<void> {
   const sky = makeSky();
   const level = LEVEL;
   const damageNumbers: DamageNumber[] = [];
+  const spawnFloatingText = (x: number, y: number, text: string, color: string): void => {
+    damageNumbers.push({ x, y, text, color, age: 0, life: 0.55, vy: -24 });
+  };
   const spawnDamage = (x: number, y: number, amount: number, color: string): void => {
-    damageNumbers.push({ x, y, text: `-${amount}`, color, age: 0, life: 0.55, vy: -24 });
+    spawnFloatingText(x, y, `-${amount}`, color);
   };
   const enemies: Mushroom[] = [];
+  const orbs: ExpOrb[] = [];
   const resetEnemies = (): void => {
     enemies.length = 0;
     for (const spawn of level.enemySpawns) {
@@ -101,7 +107,7 @@ async function start(): Promise<void> {
     }
   };
   resetEnemies();
-  window.__game = { player, camera, level, enemies };
+  window.__game = { player, camera, level, enemies, orbs };
 
   let showDebug = false;
   let jumpLatch = false;
@@ -120,6 +126,7 @@ async function start(): Promise<void> {
   function restart(): void {
     player.spawnAt(level.spawn.x, level.spawn.y);
     resetEnemies();
+    orbs.length = 0;
     damageNumbers.length = 0;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
@@ -136,6 +143,7 @@ async function start(): Promise<void> {
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
     drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies);
+    drawExpOrbs(ctx, orbs);
 
     // The sprite frame is bottom-center anchored to the hitbox.
     const dx = Math.round(player.x) - sheet.frameWidth / 2;
@@ -252,7 +260,10 @@ async function start(): Promise<void> {
           // White popup = damage dealt by the player.
           if (dealt > 0) {
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
-            if (enemy.isDead) player.gainExp(MUSHROOM.expReward);
+            // Defeated enemies drop exp orbs for the player to pick up.
+            if (enemy.isDead) {
+              spawnExpOrbs(orbs, enemy.x, enemy.y - enemy.height / 2, MUSHROOM.expReward);
+            }
           }
         }
       }
@@ -275,6 +286,18 @@ async function start(): Promise<void> {
       // Drop enemies whose squash animation has finished.
       for (let i = enemies.length - 1; i >= 0; i--) {
         if (enemies[i].isGone) enemies.splice(i, 1);
+      }
+
+      // Bounce exp orbs around; collect any that reach the player.
+      for (let i = orbs.length - 1; i >= 0; i--) {
+        const orb = orbs[i];
+        if (orb.update(FIXED_DT, level, player)) {
+          player.gainExp(orb.value);
+          spawnFloatingText(orb.x, orb.y - 4, `+${orb.value}`, COLORS.gold);
+          orbs.splice(i, 1);
+        } else if (orb.isOutOfWorld(level)) {
+          orbs.splice(i, 1);
+        }
       }
 
       // Float damage popups upward and drop expired ones.

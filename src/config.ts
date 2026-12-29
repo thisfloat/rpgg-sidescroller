@@ -106,13 +106,34 @@ export const PLAYER_VITALS = {
   flashTime: 0.12, // s the hero flashes red when hurt
 } as const;
 
+// Experience orbs dropped by defeated enemies. They pop out, bounce on the
+// ground, then fly to the player once the player is close enough.
+export const EXP_ORB = {
+  maxValue: 5, // exp per orb; a reward is split into ceil(reward / maxValue) orbs
+  radius: 2.5, // collision/bounce radius in px
+  gravity: 520, // px/s^2
+  maxFallSpeed: 300, // px/s
+  bounceX: 0.55, // horizontal speed kept on a wall hit
+  bounceY: 0.42, // vertical speed kept on a ground bounce
+  restSpeed: 28, // landings slower than this stop bouncing
+  groundFriction: 140, // px/s^2 slow-down while rolling on the ground
+  spawnSpeedX: 42, // horizontal fan speed out of the enemy
+  spawnJitterX: 24, // extra random horizontal spread
+  spawnSpeedY: 125, // base upward pop speed
+  pickupDelay: 0.22, // s after spawn before a landed orb can be collected
+  magnetRadius: 14, // px: orbs only home in once the player is right next to them
+  magnetSpeed: 165, // px/s flight speed toward the player
+  magnetAccel: 900, // px/s^2 steering toward the player
+  collectRadius: 7, // px from the player's center when an orb counts as collected
+} as const;
+
 // Mushroom enemy tuning. It patrols the ground, turns at walls/ledges, and
 // takes five sword hits (50 HP / 10 damage) to squash.
 export const MUSHROOM = {
   size: { w: 12, h: 13 }, // hitbox, bottom-center anchored to the 16x16 frame
   walkSpeed: 26, // px/s
   health: 50,
-  expReward: 25, // experience granted to the player when squashed
+  expReward: 25, // total experience dropped as EXP orbs when squashed
   contactDamage: 10, // player HP lost when a live mushroom touches the hero
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker

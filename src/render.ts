@@ -2,6 +2,7 @@ import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS, PLAYER_VITALS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
 import type { Mushroom } from "./enemy";
+import type { ExpOrb } from "./pickup";
 import { drawAnimation, type SpriteSheet } from "./sprites";
 
 // ---------------------------------------------------------------- helpers ---
@@ -416,6 +417,76 @@ export function drawEnemies(
   }
 }
 
+// ------------------------------------------------------------- exp pickups ---
+
+/**
+ * Draws dropped experience pickups as soft, glowing wisps — a dithered aura
+ * around a flickering core with a couple of orbiting motes, so they read as
+ * energy rather than solid items. Call inside the camera-translated context,
+ * after tiles and enemies but before the hero.
+ */
+export function drawExpOrbs(ctx: CanvasRenderingContext2D, orbs: ExpOrb[]): void {
+  for (const orb of orbs) {
+    const cx = orb.x;
+    const cy = orb.y + Math.sin(orb.age * 2.5 + orb.phase) * 1.2;
+    const pulse = 0.5 + 0.5 * Math.sin(orb.age * 7 + orb.phase);
+    const radius = 4.6 + pulse * 0.9;
+
+    // Soft glow with no outline or hard rim: solid concentric bands
+    // (white -> cream -> gold) and only a thin, sparse dithered haze outside.
+    const core = 3.3 + pulse * 0.4;
+    const x0 = Math.floor(cx - radius - 1);
+    const x1 = Math.ceil(cx + radius + 1);
+    const y0 = Math.floor(cy - radius - 1);
+    const y1 = Math.ceil(cy + radius + 1);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const d = Math.hypot(dx, dy);
+        if (d > radius) continue;
+        let color: string;
+        if (d <= core) {
+          color = d < 0.9 ? COLORS.white : d < 2.0 ? COLORS.cream : COLORS.gold;
+        } else {
+          // Keep the outer haze light: cap coverage so it reads as a glow
+          // rather than noisy speckle.
+          const strength = (1 - (d - core) / (radius - core)) * 0.6;
+          const threshold = (BAYER4[y & 3][x & 3] + 0.5) / 16;
+          if (strength < threshold) continue;
+          color = COLORS.sand;
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // Bright wisp core: a small plus that swells and shrinks as it flickers.
+    const coreX = Math.round(cx);
+    const coreY = Math.round(cy);
+    ctx.fillStyle = COLORS.white;
+    ctx.fillRect(coreX - 1, coreY, 2, 1);
+    ctx.fillRect(coreX, coreY - 1, 1, 2);
+    if (pulse > 0.5) {
+      ctx.fillStyle = COLORS.cream;
+      ctx.fillRect(coreX - 1, coreY - 1, 1, 1);
+      ctx.fillRect(coreX + 1, coreY - 1, 1, 1);
+      ctx.fillRect(coreX - 1, coreY + 1, 1, 1);
+      ctx.fillRect(coreX + 1, coreY + 1, 1, 1);
+    }
+
+    // Two tiny motes drifting around the glow.
+    for (let i = 0; i < 2; i++) {
+      const angle = orb.age * 3 + orb.phase + i * Math.PI;
+      const orbit = 4.2 + (i === 0 ? pulse : -pulse) * 1.2;
+      const mx = Math.round(cx + Math.cos(angle) * orbit);
+      const my = Math.round(cy + Math.sin(angle) * orbit * 0.85);
+      ctx.fillStyle = i === 0 ? COLORS.cream : COLORS.gold;
+      ctx.fillRect(mx, my, 1, 1);
+    }
+  }
+}
+
 // --------------------------------------------------------- pixel font + HUD ---
 
 // Minimal 3x5 pixel font so HUD numbers and damage popups stay crisp at 320x180.
@@ -431,6 +502,7 @@ const GLYPHS: Record<string, string[]> = {
   "8": ["111", "101", "111", "101", "111"],
   "9": ["111", "101", "111", "001", "111"],
   "-": ["000", "000", "111", "000", "000"],
+  "+": ["000", "010", "111", "010", "000"],
   "/": ["001", "001", "010", "100", "100"],
 };
 
@@ -566,8 +638,9 @@ export interface DamageNumber {
 }
 
 /**
- * Floating hit numbers. White = damage dealt by the player to an enemy,
- * red = damage the player took. Call inside the camera-translated context.
+ * Floating numbers/pickups text. White = damage dealt by the player to an
+ * enemy, red = damage the player took, gold = exp collected. Call inside the
+ * camera-translated context.
  */
 export function drawDamageNumbers(ctx: CanvasRenderingContext2D, numbers: DamageNumber[]): void {
   for (const number of numbers) {
