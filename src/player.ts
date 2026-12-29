@@ -93,6 +93,7 @@ export class Player {
   private attackBuffer = 0;
   private comboResetTimer = 0;
   private attackRestartDelay = 0;
+  private lungeTimer = 0;
   private dashing = false;
   private dashDir: 1 | -1 = 1;
   private dashBuffer = 0;
@@ -173,6 +174,7 @@ export class Player {
     this.attackBuffer = 0;
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
+    this.lungeTimer = 0;
     this.dashing = false;
     this.dashDir = 1;
     this.dashBuffer = 0;
@@ -214,6 +216,7 @@ export class Player {
     this.comboResetTimer = 0;
     this.attackBuffer = 0;
     this.attackRestartDelay = 0;
+    this.lungeTimer = 0;
     this.dashing = false;
     this.dashTime = 0;
     this.dashBuffer = 0;
@@ -228,6 +231,7 @@ export class Player {
     this.flashTimer = Math.max(0, this.flashTimer - dt);
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     this.dropTimer = Math.max(0, this.dropTimer - dt);
+    this.lungeTimer = Math.max(0, this.lungeTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     for (const ghost of this.afterimages) ghost.age += dt;
@@ -288,15 +292,14 @@ export class Player {
       }
     }
 
-    // Same buffering idea for the dash. It can't start mid-swing; a dash that was
-    // buffered near the end of a swing fires as soon as the swing finishes.
+    // Same buffering idea for the dash. Pressing dash mid-swing cancels the attack
+    // into a dash, aimed by whichever movement arrow is held (or facing if none).
     this.dashBuffer = input.dashPressed && controllable ? DASH.bufferTime : Math.max(0, this.dashBuffer - dt);
     if (this.dashing) {
       this.dashTime += dt;
       if (this.dashTime >= DASH.duration) this.endDash();
     } else if (
       this.dashBuffer > 0 &&
-      !this.attacking &&
       this.dashCooldown <= 0 &&
       (this.onGround || !this.airDashUsed)
     ) {
@@ -319,8 +322,16 @@ export class Player {
     } else if (!controllable) {
       // Knocked back: let the knockback slide without steering input.
       this.vx = approach(this.vx, 0, PHYSICS.airDecel * dt);
-    } else if (dir !== 0 && (!this.attacking || dir === this.facing)) {
-      // Facing is locked mid-swing; pressing the other way brakes instead of turning.
+    } else if (this.attacking) {
+      // Left/right input is ignored mid-swing: the hit's own lunge carries us forward.
+      if (this.lungeTimer > 0) {
+        const lunge = this.facing * this.attackDef.lungeSpeed;
+        this.vx = this.facing === 1 ? Math.max(this.vx, lunge) : Math.min(this.vx, lunge);
+      } else {
+        const decel = this.onGround ? PHYSICS.groundDecel : PHYSICS.airDecel;
+        this.vx = approach(this.vx, 0, decel * dt);
+      }
+    } else if (dir !== 0) {
       const accel = this.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
       this.vx = approach(this.vx, dir * PHYSICS.runSpeed, accel * dt);
     } else {
@@ -351,6 +362,8 @@ export class Player {
 
     // No jumping out of a dash; a press near the end is buffered and fires on the next step.
     if (this.buffer > 0 && this.coyote > 0 && !this.dashing && controllable) {
+      // Jumping cancels any sword swing in progress, dropping the combo.
+      if (this.attacking) this.cancelAttack();
       this.vy = -PHYSICS.jumpSpeed;
       this.buffer = 0;
       this.coyote = 0;
@@ -415,10 +428,24 @@ export class Player {
     this.attackBuffer = 0;
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
+    this.lungeTimer = this.attackDef.lungeTime;
+  }
+
+  /** Drop any sword swing/combo in progress (used by jump and dash cancels). */
+  private cancelAttack(): void {
+    this.attacking = false;
+    this.attackTime = 0;
+    this.comboStep = 0;
+    this.attackBuffer = 0;
+    this.comboResetTimer = 0;
+    this.attackRestartDelay = 0;
+    this.lungeTimer = 0;
   }
 
   /** Begin a dash toward `dir` if held, otherwise where we already face. */
   private startDash(dir: number): void {
+    // A dash cancels any sword swing in progress, dropping the combo.
+    this.cancelAttack();
     this.dashing = true;
     this.dashTime = 0;
     this.dashBuffer = 0;

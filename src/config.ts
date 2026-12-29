@@ -42,6 +42,8 @@ export const ATTACK = {
         top: 28, // px above the feet
         bottom: 2, // px above the feet
       },
+      lungeSpeed: 60, // small step forward on hit 1
+      lungeTime: 0.05,
     },
     {
       duration: 0.28,
@@ -53,6 +55,8 @@ export const ATTACK = {
         top: 30,
         bottom: 0,
       },
+      lungeSpeed: 80, // short step forward on hit 2
+      lungeTime: 0.06,
     },
     {
       // Finisher: a slower, wider swing with extra reach.
@@ -65,6 +69,8 @@ export const ATTACK = {
         top: 34,
         bottom: 0,
       },
+      lungeSpeed: 110, // bigger step forward on the finisher
+      lungeTime: 0.09,
     },
   ],
   bufferTime: 0.1, // s a press is remembered once the current swing/dash frees up
@@ -75,8 +81,8 @@ export const ATTACK = {
 // Dash tuning (Left Shift). A short, gravity-free horizontal burst in the held
 // direction (or facing direction if nothing is held). Usable once per airtime.
 export const DASH = {
-  duration: 0.16, // s of high-speed travel
-  speed: 330, // px/s while dashing -> ~55 px total (3.4 tiles)
+  duration: 0.12, // s of high-speed travel
+  speed: 330, // px/s while dashing -> ~40 px total (2.5 tiles)
   cooldown: 0.28, // s after a dash ends before the next one can start
   bufferTime: 0.1, // s a press just before the dash is available is remembered
   afterimageInterval: 0.04, // s between afterimages dropped along the dash
