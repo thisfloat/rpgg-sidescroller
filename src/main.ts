@@ -82,7 +82,13 @@ async function start(): Promise<void> {
     const animTime =
       player.state === "attack" ? player.attackTime : player.state === "dash" ? player.dashTime : player.animTime;
     // Sheets painted before the dash row existed fall back to the run frames.
-    const anim = sheet.animations[player.state] ? player.state : "run";
+    let anim: string = sheet.animations[player.state] ? player.state : "run";
+    // Per-combo attack rows (attack1/attack2/attack3) are optional; otherwise
+    // every combo hit shares the single "attack" row.
+    if (player.state === "attack") {
+      const comboAnim = `attack${player.comboStep + 1}`;
+      if (sheet.animations[comboAnim]) anim = comboAnim;
+    }
     drawDashTrail(ctx, sheet, player);
     drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
     drawSlash(ctx, player);

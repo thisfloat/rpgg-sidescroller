@@ -225,15 +225,56 @@ function drawPlatform(
 
 // ------------------------------------------------------------ attack slash ---
 
-const SLASH = {
-  originX: 2, // forward px from the player's center (shoulder)
-  originY: -12, // px above the feet (shoulder)
-  innerRadius: 10.5,
-  outerRadius: 19,
-  startAngle: (-78 * Math.PI) / 180, // up and forward
-  endAngle: (55 * Math.PI) / 180, // down and forward
-  trail: (66 * Math.PI) / 180, // angular length of the crescent
-} as const;
+const DEG = Math.PI / 180;
+
+interface SlashStyle {
+  originX: number; // forward px from the player's center (shoulder)
+  originY: number; // px above the feet (shoulder)
+  innerRadius: number;
+  outerRadius: number;
+  startAngle: number; // radians; negative is up, positive is down
+  endAngle: number; // sweep direction follows start -> end
+  trail: number; // angular length of the crescent
+  maxThickness: number; // fraction of the ring the crescent fills at its widest
+  colors: readonly [string, string, string, string]; // outer edge -> inner edge
+}
+
+// One slash arc per combo hit: down-slash, rising backhand, then a big finisher.
+const SLASHES: readonly SlashStyle[] = [
+  {
+    originX: 2,
+    originY: -12,
+    innerRadius: 10.5,
+    outerRadius: 19,
+    startAngle: -78 * DEG,
+    endAngle: 55 * DEG,
+    trail: 66 * DEG,
+    maxThickness: 0.82,
+    colors: [COLORS.white, COLORS.ice, COLORS.sky, COLORS.steel],
+  },
+  {
+    originX: 2,
+    originY: -11,
+    innerRadius: 10,
+    outerRadius: 19,
+    startAngle: 58 * DEG,
+    endAngle: -82 * DEG,
+    trail: 74 * DEG,
+    maxThickness: 0.82,
+    colors: [COLORS.white, COLORS.ice, COLORS.sky, COLORS.steel],
+  },
+  {
+    originX: 2,
+    originY: -12,
+    innerRadius: 9,
+    outerRadius: 25,
+    startAngle: -112 * DEG,
+    endAngle: 92 * DEG,
+    trail: 118 * DEG,
+    maxThickness: 0.88,
+    colors: [COLORS.white, COLORS.gold, COLORS.sand, COLORS.ember],
+  },
+];
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -251,44 +292,55 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
 export function drawSlash(ctx: CanvasRenderingContext2D, player: Player): void {
   if (!player.isAttackActive) return;
 
-  const u = clamp01(
-    (player.attackTime - ATTACK.activeStart) / (ATTACK.activeEnd - ATTACK.activeStart),
-  );
-  // The bright leading edge sweeps down quickly; a fading crescent trails behind it.
-  const lead = SLASH.startAngle + (SLASH.endAngle - SLASH.startAngle) * (1 - (1 - u) * (1 - u));
-  const tail = Math.max(SLASH.startAngle, lead - SLASH.trail);
+  const step = ATTACK.combo[player.comboStep] ?? ATTACK.combo[0];
+  const style = SLASHES[player.comboStep] ?? SLASHES[0];
+  const u = clamp01((player.attackTime - step.activeStart) / (step.activeEnd - step.activeStart));
+
+  // The bright leading edge sweeps quickly from start to end; a fading crescent
+  // trails behind it in the opposite direction.
+  const sweep = style.endAngle - style.startAngle;
+  const dir = Math.sign(sweep) || 1;
+  const lead = style.startAngle + sweep * (1 - (1 - u) * (1 - u));
+  let tail = lead - dir * style.trail;
+  tail = dir > 0 ? Math.max(style.startAngle, tail) : Math.min(style.startAngle, tail);
   const alpha = Math.min(clamp01(u / 0.14), 1 - smoothstep(0.76, 1, u));
-  if (alpha <= 0 || lead <= tail) return;
+  if (alpha <= 0 || (lead - tail) * dir <= 0) return;
 
   const centerX = Math.round(player.x);
   const centerY = Math.round(player.y);
-  const ringWidth = SLASH.outerRadius - SLASH.innerRadius;
-  const maxThickness = 0.82; // fraction of the ring the crescent fills at its widest
+  const { originX, originY, innerRadius, outerRadius, maxThickness } = style;
+  const ringWidth = outerRadius - innerRadius;
+  const [coreColor, midColor, lowColor, backColor] = style.colors;
 
-  for (let fy = -34; fy <= 4; fy++) {
-    for (let fx = -12; fx <= 24; fx++) {
-      const dx = fx - SLASH.originX;
-      const dy = fy - SLASH.originY;
+  const minFx = Math.floor(originX - outerRadius) - 1;
+  const maxFx = Math.ceil(originX + outerRadius) + 1;
+  const minFy = Math.floor(originY - outerRadius) - 1;
+  const maxFy = Math.ceil(originY + outerRadius) + 1;
+
+  for (let fy = minFy; fy <= maxFy; fy++) {
+    for (let fx = minFx; fx <= maxFx; fx++) {
+      const dx = fx - originX;
+      const dy = fy - originY;
       const r2 = dx * dx + dy * dy;
-      if (r2 < SLASH.innerRadius * SLASH.innerRadius || r2 > SLASH.outerRadius * SLASH.outerRadius) {
+      if (r2 < innerRadius * innerRadius || r2 > outerRadius * outerRadius) {
         continue;
       }
 
       const angle = Math.atan2(dy, dx);
-      if (angle < tail || angle > lead) continue;
+      if (dir > 0 ? angle < tail || angle > lead : angle > tail || angle < lead) continue;
 
       const s = (angle - tail) / (lead - tail); // 0 at the tail, 1 at the leading edge
-      const q = (Math.sqrt(r2) - SLASH.innerRadius) / ringWidth; // 0 inner edge, 1 outer edge
+      const q = (Math.sqrt(r2) - innerRadius) / ringWidth; // 0 inner edge, 1 outer edge
       const thickness = maxThickness * Math.sin(Math.PI * Math.pow(s, 0.85));
       const inner = 1 - thickness;
       if (q < inner) continue;
 
       const band = (q - inner) / thickness; // 0 inner edge, 1 outer edge
       let color: string;
-      if (band > 0.8) color = COLORS.white;
-      else if (band > 0.55) color = COLORS.ice;
-      else if (band > 0.32) color = COLORS.sky;
-      else color = COLORS.steel;
+      if (band > 0.8) color = coreColor;
+      else if (band > 0.55) color = midColor;
+      else if (band > 0.32) color = lowColor;
+      else color = backColor;
 
       const worldX = centerX + player.facing * fx;
       const worldY = centerY + fy;

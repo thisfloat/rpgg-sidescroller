@@ -51,6 +51,8 @@ export class Player {
   animTime = 0;
   /** Seconds elapsed in the current sword swing (0 when not swinging). */
   attackTime = 0;
+  /** Zero-based index of the current/last sword combo hit (0, 1, or 2). */
+  comboStep = 0;
   /** Seconds elapsed in the current dash (0 when not dashing). */
   dashTime = 0;
   /** Seconds until the next dash is allowed (0 = ready). */
@@ -65,6 +67,8 @@ export class Player {
   private jumping = false;
   private attacking = false;
   private attackBuffer = 0;
+  private comboResetTimer = 0;
+  private attackRestartDelay = 0;
   private dashing = false;
   private dashDir: 1 | -1 = 1;
   private dashBuffer = 0;
@@ -89,15 +93,26 @@ export class Player {
     return this.dashing;
   }
 
+  /** Timing and reach for the combo hit currently being played. */
+  private get attackDef() {
+    return ATTACK.combo[this.comboStep] ?? ATTACK.combo[0];
+  }
+
+  /** Total number of hits in the sword combo. */
+  get comboLength(): number {
+    return ATTACK.combo.length;
+  }
+
   /** True only while the blade can hit things (the middle of the swing). */
   get isAttackActive(): boolean {
-    return this.attacking && this.attackTime >= ATTACK.activeStart && this.attackTime < ATTACK.activeEnd;
+    const { activeStart, activeEnd } = this.attackDef;
+    return this.attacking && this.attackTime >= activeStart && this.attackTime < activeEnd;
   }
 
   /** World-space hitbox while the blade is active, otherwise null. */
   get attackHitbox(): Rect | null {
     if (!this.isAttackActive) return null;
-    const { near, far, top, bottom } = ATTACK.hitbox;
+    const { near, far, top, bottom } = this.attackDef.hitbox;
     return {
       x: this.facing === 1 ? this.x + near : this.x - far,
       y: this.y - top,
@@ -116,6 +131,7 @@ export class Player {
     this.state = "idle";
     this.animTime = 0;
     this.attackTime = 0;
+    this.comboStep = 0;
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.afterimages = [];
@@ -125,6 +141,8 @@ export class Player {
     this.jumping = false;
     this.attacking = false;
     this.attackBuffer = 0;
+    this.comboResetTimer = 0;
+    this.attackRestartDelay = 0;
     this.dashing = false;
     this.dashDir = 1;
     this.dashBuffer = 0;
@@ -155,13 +173,50 @@ export class Player {
     // Swings and dashes lock facing until they finish.
     if (dir !== 0 && !this.attacking && !this.dashing) this.facing = dir > 0 ? 1 : -1;
 
-    // A press during recovery is remembered and starts the next swing on the first free step.
-    this.attackBuffer = input.attackPressed ? ATTACK.bufferTime : Math.max(0, this.attackBuffer - dt);
+    // A press during a swing is remembered until the swing finishes (plus any
+    // post-finisher pause and the usual buffer) and chains into the next hit.
+    // A press after a swing has a short grace period to continue the combo.
+    if (input.attackPressed) {
+      let wait = 0;
+      if (this.attacking) {
+        wait = Math.max(0, this.attackDef.duration - this.attackTime);
+        if (this.comboStep === this.comboLength - 1) wait += ATTACK.restartDelay;
+      } else if (this.attackRestartDelay > 0) {
+        wait = this.attackRestartDelay;
+      }
+      this.attackBuffer = wait + ATTACK.bufferTime;
+    } else {
+      this.attackBuffer = Math.max(0, this.attackBuffer - dt);
+    }
+
+    this.attackRestartDelay = Math.max(0, this.attackRestartDelay - dt);
+
     if (this.attacking) {
       this.attackTime += dt;
-      if (this.attackTime >= ATTACK.duration) {
-        this.attacking = false;
-        this.attackTime = 0;
+      if (this.attackTime >= this.attackDef.duration) {
+        const isFinisher = this.comboStep === this.comboLength - 1;
+        if (isFinisher) {
+          // Pause after hit 3 before the next combo can begin (a buffered press
+          // waits out the pause instead of wrapping straight into hit 1).
+          this.attacking = false;
+          this.attackTime = 0;
+          this.comboStep = 0;
+          this.comboResetTimer = 0;
+          this.attackRestartDelay = ATTACK.restartDelay;
+        } else if (this.attackBuffer > 0) {
+          this.startAttack(this.comboStep + 1);
+        } else {
+          this.attacking = false;
+          this.attackTime = 0;
+          // Wait a moment before dropping the combo so a late press still lands.
+          this.comboResetTimer = ATTACK.comboResetTime;
+        }
+      }
+    } else if (this.comboResetTimer > 0) {
+      this.comboResetTimer -= dt;
+      if (this.comboResetTimer <= 0) {
+        this.comboResetTimer = 0;
+        this.comboStep = 0;
       }
     }
 
@@ -180,10 +235,14 @@ export class Player {
       this.startDash(dir);
     }
 
-    if (this.attackBuffer > 0 && !this.attacking && !this.dashing) {
-      this.attacking = true;
-      this.attackTime = 0;
-      this.attackBuffer = 0;
+    if (
+      this.attackBuffer > 0 &&
+      !this.attacking &&
+      !this.dashing &&
+      this.attackRestartDelay <= 0
+    ) {
+      const nextStep = this.comboResetTimer > 0 ? (this.comboStep + 1) % this.comboLength : 0;
+      this.startAttack(nextStep);
     }
 
     // ---- horizontal movement -------------------------------------------------
@@ -259,6 +318,16 @@ export class Player {
     else if (!this.onGround) this.state = this.vy < 0 ? "jump" : "fall";
     else if (Math.abs(this.vx) > 8) this.state = "run";
     else this.state = "idle";
+  }
+
+  /** Begin a sword combo hit (zero-based step), locking facing until it chains or ends. */
+  private startAttack(step: number): void {
+    this.attacking = true;
+    this.comboStep = step;
+    this.attackTime = 0;
+    this.attackBuffer = 0;
+    this.comboResetTimer = 0;
+    this.attackRestartDelay = 0;
   }
 
   /** Begin a dash toward `dir` if held, otherwise where we already face. */

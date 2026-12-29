@@ -25,18 +25,49 @@ export const PHYSICS = {
   jumpBufferTime: 0.12, // s before landing that a jump press is remembered
 } as const;
 
-// Sword attack tuning. The active window is when `player.attackHitbox` is live.
+// Three-hit sword combo tuning. Each entry is one hit; the active window is when
+// `player.attackHitbox` is live. A press during a swing (or shortly after it ends)
+// carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
-  duration: 0.3, // s, full swing including recovery
-  activeStart: 0.07, // s from swing start when the blade starts hitting
-  activeEnd: 0.21, // s from swing start when the blade stops hitting
-  bufferTime: 0.1, // s a press near the end of a swing is remembered
-  hitbox: {
-    near: 2, // px in front of the player's center
-    far: 26, // px in front of the player's center (sword reach)
-    top: 28, // px above the feet
-    bottom: 2, // px above the feet
-  },
+  combo: [
+    {
+      duration: 0.3, // s, full swing including recovery
+      activeStart: 0.07, // s from swing start when the blade starts hitting
+      activeEnd: 0.21, // s from swing start when the blade stops hitting
+      hitbox: {
+        near: 2, // px in front of the player's center
+        far: 26, // px in front of the player's center (sword reach)
+        top: 28, // px above the feet
+        bottom: 2, // px above the feet
+      },
+    },
+    {
+      duration: 0.28,
+      activeStart: 0.06,
+      activeEnd: 0.19,
+      hitbox: {
+        near: 2,
+        far: 28,
+        top: 30,
+        bottom: 0,
+      },
+    },
+    {
+      // Finisher: a slower, wider swing with extra reach.
+      duration: 0.42,
+      activeStart: 0.1,
+      activeEnd: 0.28,
+      hitbox: {
+        near: 0,
+        far: 32,
+        top: 34,
+        bottom: 0,
+      },
+    },
+  ],
+  bufferTime: 0.1, // s a press is remembered once the current swing/dash frees up
+  comboResetTime: 0.32, // s after a swing ends to continue the combo
+  restartDelay: 0.25, // s pause after hit 3 finishes before a new combo can start
 } as const;
 
 // Dash tuning (Left Shift). A short, gravity-free horizontal burst in the held
