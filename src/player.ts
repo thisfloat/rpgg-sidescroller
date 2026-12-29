@@ -88,6 +88,8 @@ export class Player {
   exp: number = 0;
   /** Current level (increases when exp reaches maxExp). */
   level: number = 1;
+  /** Monsters defeated by this character (shown in the character menu). */
+  kills: number = 0;
   /** Seconds of post-hit immunity left (the hero blinks while > 0). */
   invulnTimer = 0;
   /** Seconds left showing the red "took damage" silhouette flash. */

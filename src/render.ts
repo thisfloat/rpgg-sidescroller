@@ -504,10 +504,39 @@ const GLYPHS: Record<string, string[]> = {
   "-": ["000", "000", "111", "000", "000"],
   "+": ["000", "010", "111", "010", "000"],
   "/": ["001", "001", "010", "100", "100"],
+  ":": ["000", "010", "000", "010", "000"],
+  ".": ["000", "000", "000", "000", "010"],
+  "!": ["010", "010", "010", "000", "010"],
+  A: ["010", "101", "111", "101", "101"],
+  B: ["110", "101", "110", "101", "110"],
+  C: ["011", "100", "100", "100", "011"],
+  D: ["110", "101", "101", "101", "110"],
+  E: ["111", "100", "110", "100", "111"],
+  F: ["111", "100", "110", "100", "100"],
+  G: ["011", "100", "101", "101", "011"],
+  H: ["101", "101", "111", "101", "101"],
+  I: ["111", "010", "010", "010", "111"],
+  J: ["001", "001", "001", "101", "010"],
+  K: ["101", "101", "110", "101", "101"],
+  L: ["100", "100", "100", "100", "111"],
+  M: ["101", "111", "111", "101", "101"],
+  N: ["101", "111", "111", "111", "101"],
+  O: ["111", "101", "101", "101", "111"],
+  P: ["110", "101", "110", "100", "100"],
+  Q: ["010", "101", "101", "111", "011"],
+  R: ["110", "101", "110", "101", "101"],
+  S: ["011", "100", "010", "001", "110"],
+  T: ["111", "010", "010", "010", "010"],
+  U: ["101", "101", "101", "101", "111"],
+  V: ["101", "101", "101", "101", "010"],
+  W: ["101", "101", "111", "111", "101"],
+  X: ["101", "101", "010", "101", "101"],
+  Y: ["101", "101", "010", "010", "010"],
+  Z: ["111", "001", "010", "100", "111"],
 };
 
-function pixelTextWidth(text: string): number {
-  return text.length * 4 - 1;
+function pixelTextWidth(text: string, scale = 1): number {
+  return (text.length * 4 - 1) * scale;
 }
 
 /** Draws text with the 3x5 pixel font; `(x, y)` is the top-left of the text. */
@@ -518,18 +547,19 @@ function drawPixelText(
   y: number,
   color: string,
   shadow: string | null = COLORS.ink,
+  scale = 1,
 ): void {
   if (shadow) {
-    drawPixelText(ctx, text, x + 1, y + 1, shadow, null);
+    drawPixelText(ctx, text, x + scale, y + scale, shadow, null, scale);
   }
   ctx.fillStyle = color;
   for (let i = 0; i < text.length; i++) {
     const glyph = GLYPHS[text[i]];
     if (!glyph) continue;
-    const gx = x + i * 4;
+    const gx = x + i * 4 * scale;
     for (let row = 0; row < glyph.length; row++) {
       for (let col = 0; col < glyph[row].length; col++) {
-        if (glyph[row][col] === "1") ctx.fillRect(gx + col, y + row, 1, 1);
+        if (glyph[row][col] === "1") ctx.fillRect(gx + col * scale, y + row * scale, scale, scale);
       }
     }
   }
@@ -622,6 +652,157 @@ export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
     COLORS.white,
     COLORS.night,
   );
+}
+
+// -------------------------------------------------------- character menu ---
+
+// 9x7 muted-speaker icon shown on the audio buttons.
+const MUTED_SPEAKER_ICON = [
+  "...#.....",
+  "..##.#.#.",
+  "###...#..",
+  "###..#.#.",
+  "###...#..",
+  "..##.#.#.",
+  "...#.....",
+];
+
+/** Draws the Tab character-stats menu over a dimmed game view. */
+export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player): void {
+  // Dim the paused game behind the menu.
+  ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // Two columns: character stats on the left, audio options + credits on the right.
+  const w = 250;
+  const h = 148;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+
+  // Drop shadow, then a dark / gold / dark pixel frame around a night-blue panel.
+  ctx.fillStyle = "rgba(14, 15, 26, 0.6)";
+  ctx.fillRect(x - 1, y + 1, w + 6, h + 6);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+  ctx.fillStyle = COLORS.gold;
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, y, w, h);
+
+  // Title.
+  const title = "CHARACTER";
+  const titleScale = 2;
+  const titleX = x + Math.round((w - pixelTextWidth(title, titleScale)) / 2);
+  const titleY = y + 9;
+  drawPixelText(ctx, title, titleX, titleY, COLORS.gold, COLORS.ink, titleScale);
+
+  // Header divider with a small gold diamond in the middle.
+  const cx = x + w / 2;
+  const headerLineY = y + 27;
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 12, headerLineY, w / 2 - 17, 1);
+  ctx.fillRect(cx + 4, headerLineY, w / 2 - 17, 1);
+  ctx.fillStyle = COLORS.gold;
+  ctx.fillRect(cx - 2, headerLineY, 4, 1);
+  ctx.fillRect(cx - 1, headerLineY - 1, 2, 3);
+
+  const hp = Math.max(0, Math.round(player.health));
+  const maxHp = Math.max(1, Math.round(PLAYER_VITALS.maxHealth));
+  const mana = Math.max(0, Math.round(player.mana));
+  const maxMana = Math.max(1, Math.round(PLAYER_VITALS.maxMana));
+  const exp = Math.max(0, Math.round(player.exp));
+  const maxExp = Math.max(1, Math.round(PLAYER_VITALS.maxExp));
+  const rows: { label: string; value: string; color: string }[] = [
+    { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
+    { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },
+    { label: "MANA", value: `${mana}/${maxMana}`, color: COLORS.sky },
+    { label: "EXP", value: `${exp}/${maxExp}`, color: COLORS.gold },
+    { label: "SWORD DAMAGE", value: `${ATTACK.damage}`, color: COLORS.cream },
+    { label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice },
+  ];
+
+  // Left column: stats list.
+  const statsX = x + 8;
+  const statsW = 140;
+  const labelX = statsX + 15;
+  const valueRight = statsX + statsW - 7;
+  const rowsTop = y + 35;
+  const footerLineY = y + h - 23;
+  const rowGap = 13;
+  rows.forEach((row, index) => {
+    const rowY = rowsTop + index * rowGap;
+    // Subtle dark band behind each row.
+    ctx.fillStyle = "rgba(26, 28, 44, 0.55)";
+    ctx.fillRect(statsX, rowY - 3, statsW, 11);
+    // Colored marker + label + right-aligned value.
+    ctx.fillStyle = row.color;
+    ctx.fillRect(statsX + 7, rowY + 1, 3, 3);
+    drawPixelText(ctx, row.label, labelX, rowY, COLORS.mist);
+    drawPixelText(ctx, row.value, valueRight - pixelTextWidth(row.value), rowY, row.color);
+  });
+
+  // Vertical divider between stats and audio options.
+  const dividerX = x + 156;
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(dividerX, rowsTop - 4, 1, footerLineY - 5 - (rowsTop - 4));
+
+  // Right column: audio heading and placeholder mute buttons.
+  const audioX = x + 164;
+  const audioW = 78;
+  drawPixelText(ctx, "AUDIO", audioX, rowsTop, COLORS.mist);
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(audioX + pixelTextWidth("AUDIO") + 6, rowsTop + 2, audioW - pixelTextWidth("AUDIO") - 6, 1);
+
+  const buttons = ["MUTE SOUND", "MUTE MUSIC"];
+  const btnH = 23;
+  buttons.forEach((label, index) => {
+    const btnY = y + 44 + index * 28;
+    // Drop shadow, outline and beveled dusk-blue button face.
+    ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
+    ctx.fillRect(audioX + 2, btnY + 2, audioW, btnH);
+    ctx.fillStyle = COLORS.ink;
+    ctx.fillRect(audioX - 1, btnY - 1, audioW + 2, btnH + 2);
+    ctx.fillStyle = COLORS.dusk;
+    ctx.fillRect(audioX, btnY, audioW, btnH);
+    ctx.fillStyle = COLORS.sky;
+    ctx.fillRect(audioX, btnY, audioW, 1);
+    ctx.fillRect(audioX, btnY, 1, btnH);
+    ctx.fillStyle = COLORS.night;
+    ctx.fillRect(audioX, btnY + btnH - 1, audioW, 1);
+    ctx.fillRect(audioX + audioW - 1, btnY, 1, btnH);
+
+    // Centered muted-speaker icon + label. These buttons are visual placeholders for now.
+    const iconW = 9;
+    const iconGap = 4;
+    const contentW = iconW + iconGap + pixelTextWidth(label);
+    const contentX = audioX + Math.round((audioW - contentW) / 2);
+    const iconY = btnY + Math.round((btnH - MUTED_SPEAKER_ICON.length) / 2);
+    ctx.fillStyle = COLORS.gold;
+    MUTED_SPEAKER_ICON.forEach((line, row) => {
+      for (let col = 0; col < line.length; col++) {
+        if (line[col] === "#") ctx.fillRect(contentX + col, iconY + row, 1, 1);
+      }
+    });
+    drawPixelText(ctx, label, contentX + iconW + iconGap, btnY + Math.round((btnH - 5) / 2), COLORS.white);
+  });
+
+  // Creator credit under the audio buttons.
+  const creditLineY = y + 100;
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(audioX, creditLineY, audioW, 1);
+  const madeBy = "MADE BY";
+  drawPixelText(ctx, madeBy, audioX + Math.round((audioW - pixelTextWidth(madeBy)) / 2), y + 104, COLORS.slate);
+  const author = "THISFLOAT";
+  drawPixelText(ctx, author, audioX + Math.round((audioW - pixelTextWidth(author)) / 2), y + 113, COLORS.gold);
+
+  // Footer divider + close hint.
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 12, footerLineY, w - 24, 1);
+  const hint = "TAB / ESC TO CLOSE";
+  const hintY = y + h - 16;
+  drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
 }
 
 // --------------------------------------------------------- damage numbers ---

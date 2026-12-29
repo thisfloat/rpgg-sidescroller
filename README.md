@@ -21,7 +21,7 @@ Other scripts:
 | `npm run sprites:player` | Regenerate `public/sprites/player.png` + `player.json` |
 | `npm run sprites:mushroom` | Regenerate `public/sprites/mushroom.png` + `mushroom.json` |
 
-**Controls:** `← →` move · double-tap `←` or `→` (or `Left Shift`) to dash · `↑` / `Z` jump (hold for a higher jump) · `↓` drop through one-way platforms · `X` sword attack · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
+**Controls:** `← →` move · double-tap `←` or `→` (or `Left Shift`) to dash · `↑` / `Z` jump (hold for a higher jump) · `↓` drop through one-way platforms · `X` sword attack · `Tab` character menu (pauses the game; `Tab` or `Esc` closes) · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
 
 ## What's already in
 
@@ -38,6 +38,7 @@ Other scripts:
 - Dash (`Left Shift`, or double-tap `←` or `→` within 0.28 s): a 0.12 s, gravity-free horizontal burst (~2.5 tiles) in the direction of the double-tapped arrow, or the held direction / facing for a Shift press. It works on the ground and once per airtime (touching the ground refreshes it), locks facing for its duration, ends at normal run speed (holding the direction keeps you running, letting go brakes to a stop), ends early against a wall, and has a 0.28 s cooldown after it finishes. Pressing dash mid-swing cancels the attack (dropping the combo) into a dash aimed by the double-tapped arrow, or the held movement arrow / facing for a Shift press. A press made during the cooldown is buffered for 0.1 s. Dashing leaves a short trail of fading afterimages; the dash row in the sprite sheet animates it.
 - First enemy — the **mushroom**: patrols the ground and turns around at walls and ledges. It has 50 HP and takes 5 sword hits of 10 (each hit knocks it back and staggers it; one swing only hits once), then squashes and pops into spores. Live mushrooms are solid bodies — the player is pushed out of them and can't walk through them. Touching a live mushroom costs 10 of the player's 100 HP, knocks the player back, interrupts attacks/dashes and grants 1 s of blinking invulnerability; at 0 HP you respawn at your last safe ground with full health. Six mushrooms are placed around the level (`M` in the level art). The first one waits just past the spawn platform. `F2` draws enemy hitboxes in green. When a mushroom is squashed it drops **EXP wisps** (25 EXP split into 5-EXP glowing orbs) that pop out, bounce and come to rest on the ground. Once landed, an orb is only collected when the player gets right next to it; touching one adds its EXP to the bottom bar and shows a gold `+5` popup.
 - **HP bar + hit feedback:** the top-left HUD is a 100/100 HP bar with a crisp pixel-font readout. Hits flash the damaged sprite and pop a floating damage number: white `-10` on an enemy hit by the player, red `-10` when the player takes damage (the hero also flashes red).
+- **Character menu (`Tab`):** pauses the action and opens a two-column pixel-art panel. The left column shows level, HP, mana, EXP, sword damage and monster kills; the right column has **Mute Sound** and **Mute Music** buttons (visual placeholders for now — they do nothing yet) plus a **Made by thisfloat** credit. Kills are counted when a mushroom is defeated and persist through respawns for the session. Close the menu with `Tab` or `Esc`.
 - Data-driven sprite animation: the game knows nothing about the hero or mushrooms except a PNG + JSON manifest.
 - Placeholder art generated in code: 32×24 hero (with room for the sword), 6 animations (idle, run, jump, fall, attack, dash), 16×16 mushroom (idle, walk, hurt, death), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`, the mushroom in `scripts/make-mushroom-sprite.mjs`.
 
@@ -62,7 +63,7 @@ src/
   pickup.ts                  dropped EXP orbs: spawn burst, bounce physics, magnet + collection
   camera.ts                  deadzone + look-ahead camera
   sprites.ts                 sprite sheet loader + animation playback
-  render.ts                  sky, clouds, parallax hills, tiles, slash arc, dash afterimages, enemies, EXP orbs, HP/EXP HUD, damage numbers
+  render.ts                  sky, clouds, parallax hills, tiles, slash arc, dash afterimages, enemies, EXP orbs, HUD, character menu, damage numbers
   main.ts                    game loop, wiring, combat, debug overlay
 ```
 
@@ -122,7 +123,7 @@ Repaint over it any way you like — same palette constraint, same manifest stru
 - **Enemies & health:** `MUSHROOM` in `src/config.ts` holds the mushroom hitbox size, patrol speed, 50 HP, total EXP reward (`expReward`, dropped as orbs), contact damage, hit stagger/knockback, flash time and death time. `EXP_ORB` tunes the pickups: orb size, max EXP per orb, pop/bounce/friction, magnet radius/speed and collect radius. `PLAYER_VITALS` holds max HP (100), invulnerability time, knockback, hurt flash time and how long the player loses control after a hit. `ATTACK.damage` (10) is the sword damage per connected hit.
 - **Level:** `SEGMENTS` in `src/level.ts` is ASCII art — each segment is 16 rows × 20 columns, laid side by side. `.` empty, `#` solid, `=` one-way platform, `P` player spawn, `M` mushroom spawn. Rows are validated on load with a clear error if a row is the wrong length.
 - **Palette:** `palette.json`. Renaming a color breaks references; changing a hex value re-colors everything (tiles and sky pick it up automatically; re-run `npm run sprites:placeholder` to recolor the placeholder hero and mushroom, or just repaint your own sheets).
-- **Console:** `window.__game` exposes `{ player, camera, level, enemies, orbs }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window); each enemy exposes `health` and `state`; each orb exposes `x`, `y`, `value` and `magnetized`.
+- **Console:** `window.__game` exposes `{ player, camera, level, enemies, orbs }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window), and `player.kills` is the monster kill counter; each enemy exposes `health` and `state`; each orb exposes `x`, `y`, `value` and `magnetized`.
 
 ## Where this is headed (the plan)
 

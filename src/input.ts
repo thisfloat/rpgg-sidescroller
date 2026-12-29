@@ -1,6 +1,16 @@
 import { DASH } from "./config";
 
-export type Action = "left" | "right" | "jump" | "down" | "attack" | "dash" | "reset" | "debug";
+export type Action =
+  | "left"
+  | "right"
+  | "jump"
+  | "down"
+  | "attack"
+  | "dash"
+  | "reset"
+  | "debug"
+  | "menu"
+  | "closeMenu";
 
 // Physical key codes (layout-independent). Add/remove keys here.
 // Dash also triggers by double-tapping Left or Right.
@@ -13,6 +23,8 @@ const BINDINGS: Record<Action, string[]> = {
   dash: ["ShiftLeft"],
   reset: ["KeyR"],
   debug: ["F2"],
+  menu: ["Tab"],
+  closeMenu: ["Escape"],
 };
 
 export class Input {

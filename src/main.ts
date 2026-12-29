@@ -24,6 +24,7 @@ import {
   drawEnemies,
   drawExpOrbs,
   drawHud,
+  drawCharacterMenu,
   drawDamageNumbers,
   type DamageNumber,
 } from "./render";
@@ -110,6 +111,7 @@ async function start(): Promise<void> {
   window.__game = { player, camera, level, enemies, orbs };
 
   let showDebug = false;
+  let showMenu = false;
   let jumpLatch = false;
   let downLatch = false;
   let attackLatch = false;
@@ -207,11 +209,33 @@ async function start(): Promise<void> {
       const ccy = Math.round(camera.y + VIEW_H / 2) - camY;
       ctx.strokeRect(ccx - 24 + 0.5, ccy - 16 + 0.5, 48 - 1, 32 - 1);
     }
+
+    if (showMenu) drawCharacterMenu(ctx, player);
   }
 
   function frame(now: number): void {
     const frameTime = Math.min((now - last) / 1000, MAX_FRAME_TIME);
     last = now;
+
+    // The character menu pauses the simulation while it is open.
+    if (input.wasPressed("menu")) showMenu = !showMenu;
+    else if (input.wasPressed("closeMenu")) showMenu = false;
+    if (input.wasPressed("debug")) showDebug = !showDebug;
+
+    if (showMenu) {
+      // Drop buffered edge inputs so closing the menu doesn't trigger old presses.
+      acc = 0;
+      jumpLatch = false;
+      downLatch = false;
+      attackLatch = false;
+      dashLatch = false;
+      dashDirLatch = 0;
+      input.endFrame();
+      render();
+      requestAnimationFrame(frame);
+      return;
+    }
+
     acc += frameTime;
     elapsed += frameTime;
 
@@ -224,7 +248,6 @@ async function start(): Promise<void> {
       dashDirLatch = input.dashDir;
     }
     if (input.wasPressed("reset")) restart();
-    if (input.wasPressed("debug")) showDebug = !showDebug;
 
     const left = input.isDown("left");
     const right = input.isDown("right");
@@ -260,8 +283,9 @@ async function start(): Promise<void> {
           // White popup = damage dealt by the player.
           if (dealt > 0) {
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
-            // Defeated enemies drop exp orbs for the player to pick up.
+            // Defeated enemies count toward the character's kill total and drop exp orbs.
             if (enemy.isDead) {
+              player.kills += 1;
               spawnExpOrbs(orbs, enemy.x, enemy.y - enemy.height / 2, MUSHROOM.expReward);
             }
           }
