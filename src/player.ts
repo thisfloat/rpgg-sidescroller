@@ -80,6 +80,12 @@ export class Player {
   justRespawned = false;
   /** Remaining HP (0 triggers a respawn). */
   health: number = PLAYER_VITALS.maxHealth;
+  /** Remaining mana. */
+  mana: number = PLAYER_VITALS.maxMana;
+  /** Experience points toward the next level. */
+  exp: number = 0;
+  /** Current level (increases when exp reaches maxExp). */
+  level: number = 1;
   /** Seconds of post-hit immunity left (the hero blinks while > 0). */
   invulnTimer = 0;
   /** Seconds left showing the red "took damage" silhouette flash. */
@@ -164,6 +170,7 @@ export class Player {
     this.afterimages = [];
     this.justRespawned = false;
     this.health = PLAYER_VITALS.maxHealth;
+    this.mana = PLAYER_VITALS.maxMana;
     this.invulnTimer = 0;
     this.flashTimer = 0;
     this.hurtTimer = 0;
@@ -190,6 +197,15 @@ export class Player {
     this.justRespawned = true;
     // Brief mercy window so respawning on top of an enemy isn't an instant re-hit.
     this.invulnTimer = PLAYER_VITALS.invulnTime;
+  }
+
+  /** Add experience, levelling up (and carrying over the remainder) as needed. */
+  gainExp(amount: number): void {
+    this.exp += amount;
+    while (this.exp >= PLAYER_VITALS.maxExp) {
+      this.exp -= PLAYER_VITALS.maxExp;
+      this.level += 1;
+    }
   }
 
   /**

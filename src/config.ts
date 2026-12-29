@@ -95,6 +95,8 @@ export const PLAYER_SIZE = { w: 10, h: 20 } as const;
 // Player health and how getting bumped by an enemy feels.
 export const PLAYER_VITALS = {
   maxHealth: 100, // shown in the HUD bar as "health/100"
+  maxMana: 100, // shown in the HUD bar as "mana/100"
+  maxExp: 100, // experience needed to reach the next level
   invulnTime: 1.0, // s of blinking immunity after taking a hit
   hurtTime: 0.18, // s of lost control while knockback carries you
   knockbackX: 130, // px/s away from the enemy
@@ -108,6 +110,7 @@ export const MUSHROOM = {
   size: { w: 12, h: 13 }, // hitbox, bottom-center anchored to the 16x16 frame
   walkSpeed: 26, // px/s
   health: 50,
+  expReward: 25, // experience granted to the player when squashed
   contactDamage: 10, // player HP lost when a live mushroom touches the hero
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker

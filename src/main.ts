@@ -5,7 +5,6 @@ import {
   MAX_FRAME_TIME,
   MUSHROOM,
   PLAYER_SIZE,
-  PLAYER_VITALS,
   VIEW_H,
   VIEW_W,
 } from "./config";
@@ -162,7 +161,7 @@ async function start(): Promise<void> {
     drawDamageNumbers(ctx, damageNumbers);
     ctx.restore();
 
-    drawHud(ctx, player.health, PLAYER_VITALS.maxHealth);
+    drawHud(ctx, player);
 
     if (showDebug) {
       // Enemy hitboxes
@@ -241,7 +240,10 @@ async function start(): Promise<void> {
           if (!rectsOverlap(sword, enemy.hitbox)) continue;
           const dealt = enemy.takeHit(ATTACK.damage, player.x, player.attackId);
           // White popup = damage dealt by the player.
-          if (dealt > 0) spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
+          if (dealt > 0) {
+            spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
+            if (enemy.isDead) player.gainExp(MUSHROOM.expReward);
+          }
         }
       }
 

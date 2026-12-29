@@ -1,4 +1,4 @@
-import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
+import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS, PLAYER_VITALS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
 import type { Mushroom } from "./enemy";
@@ -463,33 +463,65 @@ function drawPixelText(
   }
 }
 
-/** Draws the player's HP bar + "health/max" readout in the top-left corner. */
-export function drawHud(ctx: CanvasRenderingContext2D, health: number, maxHealth: number): void {
-  const hp = Math.max(0, Math.round(health));
-  const max = Math.max(1, Math.round(maxHealth));
-  const x = 7;
-  const y = 7;
-  const barW = 56;
-  const barH = 7;
-
+function drawHudBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  ratio: number,
+  color: string,
+): void {
   // Frame
   ctx.fillStyle = COLORS.ink;
-  ctx.fillRect(x - 1, y - 1, barW + 2, barH + 2);
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
   ctx.fillStyle = COLORS.night;
-  ctx.fillRect(x, y, barW, barH);
+  ctx.fillRect(x, y, w, h);
 
   // Fill
-  const ratio = Math.min(1, Math.max(0, hp / max));
-  const innerW = barW - 2;
-  const fillW = Math.round(innerW * ratio);
+  const clamped = Math.min(1, Math.max(0, ratio));
+  const fillW = Math.round((w - 2) * clamped);
   if (fillW > 0) {
-    ctx.fillStyle = ratio > 0.5 ? COLORS.leaf : ratio > 0.25 ? COLORS.gold : COLORS.ember;
-    ctx.fillRect(x + 1, y + 1, fillW, barH - 2);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 1, y + 1, fillW, h - 2);
     ctx.fillStyle = COLORS.white;
     ctx.fillRect(x + 1, y + 1, Math.max(1, fillW - 1), 1);
   }
+}
 
-  drawPixelText(ctx, `${hp}/${max}`, x + barW + 5, y + 1, COLORS.white);
+/** Draws the player's HP, mana and EXP bars in the top-left corner. */
+export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
+  const hp = Math.max(0, Math.round(player.health));
+  const maxHp = Math.max(1, Math.round(PLAYER_VITALS.maxHealth));
+  const mana = Math.max(0, Math.round(player.mana));
+  const maxMana = Math.max(1, Math.round(PLAYER_VITALS.maxMana));
+  const exp = Math.max(0, Math.round(player.exp));
+  const maxExp = Math.max(1, Math.round(PLAYER_VITALS.maxExp));
+  const x = 7;
+  const barW = 56;
+  const barH = 7;
+  const gap = 10;
+
+  const textX = x + barW + 5;
+  drawHudBar(ctx, x, 7, barW, barH, hp / maxHp, COLORS.wine);
+  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, COLORS.sky);
+  drawPixelText(ctx, `${hp}/${maxHp}`, textX, 8, COLORS.white);
+  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, COLORS.white);
+
+  // EXP: a thin line across the bottom of the screen with the number inside it.
+  const expBarW = VIEW_W - x * 2;
+  const expBarH = 5;
+  const expY = VIEW_H - expBarH - 3;
+  const expRatio = Math.min(1, Math.max(0, exp / maxExp));
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, expY, expBarW, expBarH);
+  const expFillW = Math.round(expBarW * expRatio);
+  if (expFillW > 0) {
+    ctx.fillStyle = COLORS.gold;
+    ctx.fillRect(x, expY, expFillW, expBarH);
+  }
+  const expText = `${exp}/${maxExp}`;
+  drawPixelText(ctx, expText, Math.round((VIEW_W - pixelTextWidth(expText)) / 2), expY, COLORS.white);
 }
 
 // --------------------------------------------------------- damage numbers ---
