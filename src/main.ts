@@ -162,7 +162,6 @@ async function start(): Promise<void> {
   let downLatch = false;
   let attackLatch = false;
   let dashLatch = false;
-  let dashDirLatch: 1 | -1 | 0 = 0;
   let acc = 0;
   let last = performance.now();
   let elapsed = 0;
@@ -292,7 +291,6 @@ async function start(): Promise<void> {
       downLatch = false;
       attackLatch = false;
       dashLatch = false;
-      dashDirLatch = 0;
       input.endFrame();
       render();
       requestAnimationFrame(frame);
@@ -306,10 +304,7 @@ async function start(): Promise<void> {
     if (input.wasPressed("jump")) jumpLatch = true;
     if (input.wasPressed("down")) downLatch = true;
     if (input.wasPressed("attack")) attackLatch = true;
-    if (input.wasPressed("dash")) {
-      dashLatch = true;
-      dashDirLatch = input.dashDir;
-    }
+    if (input.wasPressed("dash")) dashLatch = true;
     if (input.wasPressed("reset")) restart();
 
     const left = input.isDown("left");
@@ -326,13 +321,11 @@ async function start(): Promise<void> {
         downPressed: downLatch,
         attackPressed: attackLatch,
         dashPressed: dashLatch,
-        dashDir: dashDirLatch,
       };
       jumpLatch = false;
       downLatch = false;
       attackLatch = false;
       dashLatch = false;
-      dashDirLatch = 0;
       player.update(FIXED_DT, stepInput, level);
       for (const enemy of enemies) enemy.update(FIXED_DT, level);
 
