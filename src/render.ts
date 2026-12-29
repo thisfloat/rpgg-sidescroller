@@ -1,4 +1,4 @@
-import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS, PLAYER_VITALS } from "./config";
+import { ATTACK, LEVEL_UP, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
 import type { Mushroom } from "./enemy";
@@ -558,8 +558,14 @@ function drawPixelText(
     if (!glyph) continue;
     const gx = x + i * 4 * scale;
     for (let row = 0; row < glyph.length; row++) {
+      // Round each pixel block's edges so fractional scales stay crisp.
+      const py0 = Math.round(y + row * scale);
+      const py1 = Math.max(py0 + 1, Math.round(y + (row + 1) * scale));
       for (let col = 0; col < glyph[row].length; col++) {
-        if (glyph[row][col] === "1") ctx.fillRect(gx + col * scale, y + row * scale, scale, scale);
+        if (glyph[row][col] !== "1") continue;
+        const px0 = Math.round(gx + col * scale);
+        const px1 = Math.max(px0 + 1, Math.round(gx + (col + 1) * scale));
+        ctx.fillRect(px0, py0, px1 - px0, py1 - py0);
       }
     }
   }
@@ -599,24 +605,33 @@ function drawPixelTextOutlined(
   y: number,
   color: string,
   outline: string,
+  scale = 1,
 ): void {
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       if (dx === 0 && dy === 0) continue;
-      drawPixelText(ctx, text, x + dx, y + dy, outline, null);
+      drawPixelText(ctx, text, x + dx, y + dy, outline, null, scale);
     }
   }
-  drawPixelText(ctx, text, x, y, color, null);
+  drawPixelText(ctx, text, x, y, color, null, scale);
 }
 
-/** Draws the player's HP, mana and EXP bars in the top-left corner. */
-export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
+/**
+ * Draws the player's HP, mana and EXP bars in the top-left corner, plus the
+ * level badge top-right. `levelUpAge` (seconds since the latest level-up, if
+ * any) makes the badge pop and the EXP bar flash.
+ */
+export function drawHud(
+  ctx: CanvasRenderingContext2D,
+  player: Player,
+  levelUpAge: number | null = null,
+): void {
   const hp = Math.max(0, Math.round(player.health));
-  const maxHp = Math.max(1, Math.round(PLAYER_VITALS.maxHealth));
+  const maxHp = Math.max(1, Math.round(player.maxHealth));
   const mana = Math.max(0, Math.round(player.mana));
-  const maxMana = Math.max(1, Math.round(PLAYER_VITALS.maxMana));
+  const maxMana = Math.max(1, Math.round(player.maxMana));
   const exp = Math.max(0, Math.round(player.exp));
-  const maxExp = Math.max(1, Math.round(PLAYER_VITALS.maxExp));
+  const maxExp = Math.max(1, player.expToNextLevel);
   const x = 7;
   const barW = 56;
   const barH = 7;
@@ -643,6 +658,11 @@ export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
   ctx.fillRect(x, expY + expBarH - 1, expBarW, 1);
   ctx.fillRect(x, expY + 1, 1, expBarH - 2);
   ctx.fillRect(x + expBarW - 1, expY + 1, 1, expBarH - 2);
+  if (levelUpAge !== null && levelUpAge < LEVEL_UP.hudFlashTime) {
+    const flash = 1 - levelUpAge / LEVEL_UP.hudFlashTime;
+    ctx.fillStyle = `rgba(244, 244, 244, ${0.8 * flash})`;
+    ctx.fillRect(x + 1, expY + 1, expBarW - 2, expBarH - 2);
+  }
   const expText = `${exp}/${maxExp}`;
   drawPixelTextOutlined(
     ctx,
@@ -652,6 +672,170 @@ export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
     COLORS.white,
     COLORS.night,
   );
+
+  // Level badge in the top-right corner; flashes white on level-up.
+  const levelText = `LV ${player.level}`;
+  const pulse = levelUpAge !== null && levelUpAge < LEVEL_UP.hudPulseTime;
+  const levelColor = pulse && levelUpAge < 0.12 ? COLORS.white : COLORS.gold;
+  const levelX = VIEW_W - 7 - pixelTextWidth(levelText);
+  const levelY = pulse ? 7 : 8;
+  drawPixelTextOutlined(ctx, levelText, levelX, levelY, levelColor, COLORS.ink);
+}
+
+// ----------------------------------------------------------- level-up fx ---
+
+export interface LevelUpEffect {
+  /** World-space center of the burst (the hero's body center when they levelled). */
+  x: number;
+  y: number;
+  /** Seconds since the level-up started. */
+  age: number;
+  /** Level the hero reached. */
+  level: number;
+  /** Level before the level-up, for the count-up animation. */
+  fromLevel: number;
+  /** Max HP gained by this level-up (shown on the banner). */
+  hpGain: number;
+  /** Max mana gained by this level-up (shown on the banner). */
+  manaGain: number;
+  /** Integer seed so particles fly the same way every frame. */
+  seed: number;
+}
+
+/**
+ * Golden burst around the hero: expanding pixel shockwave rings, a flash cross
+ * and a fan of sparkles. Call inside the camera-translated context.
+ */
+export function drawLevelUpWorld(ctx: CanvasRenderingContext2D, effects: LevelUpEffect[]): void {
+  for (const effect of effects) {
+    const age = effect.age;
+    ctx.save();
+
+    // Star-core flash for the first beat.
+    if (age < 0.22) {
+      const p = age / 0.22;
+      const r = Math.round(4 + p * 12);
+      ctx.globalAlpha = 1 - p;
+      ctx.fillStyle = COLORS.white;
+      ctx.fillRect(Math.round(effect.x) - r, Math.round(effect.y), r * 2 + 1, 1);
+      ctx.fillRect(Math.round(effect.x), Math.round(effect.y) - r, 1, r * 2 + 1);
+      ctx.fillStyle = COLORS.gold;
+      const d = Math.round(r * 0.55);
+      ctx.fillRect(Math.round(effect.x) - d, Math.round(effect.y) - d, 1, 1);
+      ctx.fillRect(Math.round(effect.x) + d, Math.round(effect.y) - d, 1, 1);
+      ctx.fillRect(Math.round(effect.x) - d, Math.round(effect.y) + d, 1, 1);
+      ctx.fillRect(Math.round(effect.x) + d, Math.round(effect.y) + d, 1, 1);
+    }
+
+    // Two staggered shockwave rings made of chunky pixels.
+    for (const [delay, color] of [
+      [0, COLORS.gold],
+      [0.08, COLORS.white],
+    ] as const) {
+      const t = age - delay;
+      if (t < 0 || t >= LEVEL_UP.ringLife) continue;
+      const p = t / LEVEL_UP.ringLife;
+      const eased = 1 - (1 - p) ** 3;
+      const radius = 5 + eased * 40;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      ctx.fillStyle = color;
+      const segments = 36;
+      for (let i = 0; i < segments; i++) {
+        const a = (i / segments) * Math.PI * 2;
+        const px = Math.round(effect.x + Math.cos(a) * radius);
+        const py = Math.round(effect.y + Math.sin(a) * radius);
+        ctx.fillRect(px - 1, py - 1, 2, 2);
+      }
+    }
+
+    // Radial sparkles that arc out, slow down and fall slightly.
+    const colors = [COLORS.gold, COLORS.cream, COLORS.white, COLORS.ice];
+    for (let i = 0; i < LEVEL_UP.particleCount; i++) {
+      const life = 0.55 + hash(effect.seed + i, 11) * 0.5;
+      if (age >= life) continue;
+      const p = age / life;
+      const angle = (i / LEVEL_UP.particleCount) * Math.PI * 2 + hash(effect.seed + i, 23) * 0.5;
+      const speed = 32 + hash(effect.seed + i, 37) * 58;
+      const drag = 1 - 0.3 * p;
+      const px = Math.round(effect.x + Math.cos(angle) * speed * age * drag);
+      const py = Math.round(effect.y + Math.sin(angle) * speed * age * drag + 0.5 * 90 * age * age);
+      const size = hash(effect.seed + i, 53) < 0.35 ? 2 : 1;
+      ctx.globalAlpha = 1 - p * p;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fillRect(px, py, size, size);
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Screen-space level-up celebration: a golden flash and a bouncy "LEVEL UP!"
+ * banner with a count-up level number and the max HP/mana gained. Draw after
+ * the HUD.
+ */
+export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: LevelUpEffect[]): void {
+  for (const effect of effects) {
+    const age = effect.age;
+    if (age >= LEVEL_UP.duration) continue;
+
+    // Brief golden wash over the whole screen.
+    if (age < 0.22) {
+      ctx.save();
+      ctx.globalAlpha = 0.28 * (1 - age / 0.22);
+      ctx.fillStyle = COLORS.gold;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.restore();
+    }
+
+    const fadeStart = LEVEL_UP.duration - LEVEL_UP.fadeTime;
+    const fade = age > fadeStart ? Math.max(0, 1 - (age - fadeStart) / LEVEL_UP.fadeTime) : 1;
+    const fadeSlide = age > fadeStart ? -Math.round((1 - fade) * 6) : 0;
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    // Title slides/bounces in at 20% larger than the normal pixel text.
+    const textScale = LEVEL_UP.textScale;
+    const pop = Math.min(1, age / LEVEL_UP.bannerPopTime);
+    const bounce = Math.round((1 - pop) ** 3 * -8);
+    const title = "LEVEL UP!";
+    const titleX = Math.round((VIEW_W - pixelTextWidth(title, textScale)) / 2);
+    const titleY = 43 + bounce + fadeSlide;
+    const titleColor = age < 0.12 ? COLORS.white : COLORS.gold;
+    drawPixelText(ctx, title, titleX + 1, titleY + 1, COLORS.shadow, null, textScale);
+    drawPixelTextOutlined(ctx, title, titleX, titleY, titleColor, COLORS.ink, textScale);
+
+    // Level number counts up from the old level to the new one.
+    const countT = Math.min(
+      1,
+      Math.max(0, (age - LEVEL_UP.countUpDelay) / LEVEL_UP.countUpTime),
+    );
+    const easedCount = 1 - (1 - countT) ** 3;
+    const shownLevel = Math.round(
+      effect.fromLevel + (effect.level - effect.fromLevel) * easedCount,
+    );
+    const lvText = `LV ${shownLevel}`;
+    const lvX = Math.round((VIEW_W - pixelTextWidth(lvText)) / 2);
+    const lvY = 55 + fadeSlide;
+    const lvColor = age < 0.24 ? COLORS.white : COLORS.ice;
+    drawPixelTextOutlined(ctx, lvText, lvX, lvY, lvColor, COLORS.ink);
+
+    // Stat gains slide up beneath the level number.
+    const statT = Math.min(1, Math.max(0, (age - 0.28) / 0.22));
+    if (statT > 0) {
+      const statSlide = Math.round((1 - statT) * 6);
+      const lines: { text: string; color: string }[] = [];
+      if (effect.hpGain > 0) lines.push({ text: `MAX HP +${effect.hpGain}`, color: COLORS.ember });
+      if (effect.manaGain > 0) lines.push({ text: `MAX MANA +${effect.manaGain}`, color: COLORS.sky });
+      ctx.globalAlpha = fade * statT;
+      lines.forEach((line, index) => {
+        const lineX = Math.round((VIEW_W - pixelTextWidth(line.text)) / 2);
+        const lineY = 65 + index * 8 + statSlide + fadeSlide;
+        drawPixelTextOutlined(ctx, line.text, lineX, lineY, line.color, COLORS.ink);
+      });
+      ctx.globalAlpha = fade;
+    }
+    ctx.restore();
+  }
 }
 
 // -------------------------------------------------------- character menu ---
@@ -709,11 +893,11 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   ctx.fillRect(cx - 1, headerLineY - 1, 2, 3);
 
   const hp = Math.max(0, Math.round(player.health));
-  const maxHp = Math.max(1, Math.round(PLAYER_VITALS.maxHealth));
+  const maxHp = Math.max(1, Math.round(player.maxHealth));
   const mana = Math.max(0, Math.round(player.mana));
-  const maxMana = Math.max(1, Math.round(PLAYER_VITALS.maxMana));
+  const maxMana = Math.max(1, Math.round(player.maxMana));
   const exp = Math.max(0, Math.round(player.exp));
-  const maxExp = Math.max(1, Math.round(PLAYER_VITALS.maxExp));
+  const maxExp = Math.max(1, player.expToNextLevel);
   const rows: { label: string; value: string; color: string }[] = [
     { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
     { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },

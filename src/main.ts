@@ -2,6 +2,7 @@ import {
   ATTACK,
   COLORS,
   FIXED_DT,
+  LEVEL_UP,
   MAX_FRAME_TIME,
   MUSHROOM,
   PLAYER_SIZE,
@@ -26,7 +27,10 @@ import {
   drawHud,
   drawCharacterMenu,
   drawDamageNumbers,
+  drawLevelUpOverlay,
+  drawLevelUpWorld,
   type DamageNumber,
+  type LevelUpEffect,
 } from "./render";
 
 declare global {
@@ -83,6 +87,8 @@ async function start(): Promise<void> {
 
   // Silhouette copies for hit flashes: white when the player lands a hit, red when hurt.
   const playerFlashSheet = makeTintedSheet(sheet, COLORS.wine);
+  const playerGoldSheet = makeTintedSheet(sheet, COLORS.gold);
+  const playerWhiteSheet = makeTintedSheet(sheet, COLORS.white);
   const mushroomFlashSheet = makeTintedSheet(mushroomSheet, COLORS.white);
 
   const input = new Input(window);
@@ -99,13 +105,54 @@ async function start(): Promise<void> {
   };
   const enemies: Mushroom[] = [];
   const orbs: ExpOrb[] = [];
+  const levelUps: LevelUpEffect[] = [];
+  let shakeTime = 0;
+
+  /** Starts (or refreshes) the level-up celebration at the hero's position. */
+  const triggerLevelUp = (prevLevel: number, prevMaxHealth: number, prevMaxMana: number): void => {
+    const hpGain = player.maxHealth - prevMaxHealth;
+    const manaGain = player.maxMana - prevMaxMana;
+    const existing = levelUps[levelUps.length - 1];
+    if (existing) {
+      // Multiple orbs in one frame (or a quick second level-up): combine the gains.
+      existing.x = player.x;
+      existing.y = player.y - PLAYER_SIZE.h / 2;
+      existing.age = 0;
+      existing.level = player.level;
+      existing.hpGain += hpGain;
+      existing.manaGain += manaGain;
+      existing.seed = Math.floor(Math.random() * 100000);
+    } else {
+      levelUps.push({
+        x: player.x,
+        y: player.y - PLAYER_SIZE.h / 2,
+        age: 0,
+        level: player.level,
+        fromLevel: prevLevel,
+        hpGain,
+        manaGain,
+        seed: Math.floor(Math.random() * 100000),
+      });
+    }
+    shakeTime = LEVEL_UP.shakeTime;
+  };
+  const enemySlots = level.enemySpawns.map((spawn, index) => ({
+    index,
+    x: spawn.x,
+    y: spawn.y,
+    respawnIn: null as number | null,
+  }));
+  const spawnEnemy = (slotIndex: number): void => {
+    const slot = enemySlots[slotIndex];
+    const enemy = new Mushroom();
+    enemy.spawnAt(slot.x, slot.y);
+    enemy.spawnIndex = slot.index;
+    enemies.push(enemy);
+  };
   const resetEnemies = (): void => {
     enemies.length = 0;
-    for (const spawn of level.enemySpawns) {
-      const enemy = new Mushroom();
-      enemy.spawnAt(spawn.x, spawn.y);
-      enemies.push(enemy);
-    }
+    for (const slot of enemySlots) slot.respawnIn = null;
+    for (let i = 0; i < enemySlots.length; i++) spawnEnemy(i);
   };
   resetEnemies();
   window.__game = { player, camera, level, enemies, orbs };
@@ -130,16 +177,25 @@ async function start(): Promise<void> {
     resetEnemies();
     orbs.length = 0;
     damageNumbers.length = 0;
+    levelUps.length = 0;
+    shakeTime = 0;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
   restart();
 
   function render(): void {
-    const camX = Math.round(camera.x);
-    const camY = Math.round(camera.y);
+    const activeLevelUp = levelUps[levelUps.length - 1];
+    const shakeAmount =
+      shakeTime > 0
+        ? Math.max(1, Math.round((shakeTime / LEVEL_UP.shakeTime) * LEVEL_UP.shakeStrength))
+        : 0;
+    const shakeX = shakeAmount ? Math.round(Math.sin(elapsed * 90) * shakeAmount) : 0;
+    const shakeY = shakeAmount ? Math.round(Math.cos(elapsed * 75) * shakeAmount) : 0;
+    const camX = Math.round(camera.x) + shakeX;
+    const camY = Math.round(camera.y) + shakeY;
 
     ctx.imageSmoothingEnabled = false;
-    drawBackground(ctx, sky, camera.x, elapsed);
+    drawBackground(ctx, sky, camera.x + shakeX, elapsed);
 
     ctx.save();
     ctx.translate(-camX, -camY);
@@ -161,18 +217,26 @@ async function start(): Promise<void> {
       if (sheet.animations[comboAnim]) anim = comboAnim;
     }
     drawDashTrail(ctx, sheet, player);
-    // Red silhouette flash while hurt; otherwise blink during post-hit immunity.
+    // Red silhouette flash while hurt; white/gold flash while levelling up;
+    // otherwise blink during post-hit immunity.
     const blink = player.invulnTimer > 0 && Math.floor(elapsed * 20) % 2 === 0;
     if (player.flashTimer > 0) {
       drawAnimation(ctx, playerFlashSheet, anim, animTime, dx, dy, player.facing === -1);
+    } else if (activeLevelUp && activeLevelUp.age < 0.3) {
+      const useWhite =
+        activeLevelUp.age < 0.08 || (activeLevelUp.age >= 0.16 && activeLevelUp.age < 0.22);
+      const glowSheet = useWhite ? playerWhiteSheet : playerGoldSheet;
+      drawAnimation(ctx, glowSheet, anim, animTime, dx, dy, player.facing === -1);
     } else if (!blink) {
       drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
     }
     drawSlash(ctx, player);
+    drawLevelUpWorld(ctx, levelUps);
     drawDamageNumbers(ctx, damageNumbers);
     ctx.restore();
 
-    drawHud(ctx, player);
+    drawHud(ctx, player, activeLevelUp ? activeLevelUp.age : null);
+    drawLevelUpOverlay(ctx, levelUps);
 
     if (showDebug) {
       // Enemy hitboxes
@@ -307,6 +371,22 @@ async function start(): Promise<void> {
         if (player.health <= 0) player.respawn();
       }
 
+      // Defeated enemies (by sword or by falling out of the world) start a
+      // respawn timer for their spawn point, then come back after the delay.
+      for (const enemy of enemies) {
+        if (!enemy.isDead || enemy.spawnIndex < 0) continue;
+        const slot = enemySlots[enemy.spawnIndex];
+        if (slot && slot.respawnIn === null) slot.respawnIn = MUSHROOM.respawnTime;
+      }
+      for (const slot of enemySlots) {
+        if (slot.respawnIn === null) continue;
+        slot.respawnIn -= FIXED_DT;
+        if (slot.respawnIn <= 0) {
+          slot.respawnIn = null;
+          spawnEnemy(slot.index);
+        }
+      }
+
       // Drop enemies whose squash animation has finished.
       for (let i = enemies.length - 1; i >= 0; i--) {
         if (enemies[i].isGone) enemies.splice(i, 1);
@@ -316,7 +396,11 @@ async function start(): Promise<void> {
       for (let i = orbs.length - 1; i >= 0; i--) {
         const orb = orbs[i];
         if (orb.update(FIXED_DT, level, player)) {
-          player.gainExp(orb.value);
+          const prevLevel = player.level;
+          const prevMaxHealth = player.maxHealth;
+          const prevMaxMana = player.maxMana;
+          const gained = player.gainExp(orb.value);
+          if (gained > 0) triggerLevelUp(prevLevel, prevMaxHealth, prevMaxMana);
           spawnFloatingText(orb.x, orb.y - 4, `+${orb.value}`, COLORS.gold);
           orbs.splice(i, 1);
         } else if (orb.isOutOfWorld(level)) {
@@ -330,6 +414,13 @@ async function start(): Promise<void> {
         number.age += FIXED_DT;
         number.y += number.vy * FIXED_DT;
         if (number.age >= number.life) damageNumbers.splice(i, 1);
+      }
+
+      // Advance level-up celebrations and camera shake.
+      if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - FIXED_DT);
+      for (let i = levelUps.length - 1; i >= 0; i--) {
+        levelUps[i].age += FIXED_DT;
+        if (levelUps[i].age >= LEVEL_UP.duration) levelUps.splice(i, 1);
       }
 
       if (player.justRespawned) {

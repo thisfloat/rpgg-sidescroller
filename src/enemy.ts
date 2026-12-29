@@ -31,6 +31,8 @@ export class Mushroom {
   flashTimer = 0;
   /** Sword swing id that last hit this enemy, so one swing only hits once. */
   lastAttackId = -1;
+  /** Index of this enemy's spawn point in `level.enemySpawns` (used for respawning). */
+  spawnIndex = -1;
 
   private hurtTimer = 0;
 

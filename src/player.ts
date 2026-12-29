@@ -1,4 +1,14 @@
-import { ATTACK, DASH, PHYSICS, PLAYER_SIZE, PLAYER_VITALS, TILE } from "./config";
+import {
+  ATTACK,
+  DASH,
+  PHYSICS,
+  PLAYER_SIZE,
+  PLAYER_VITALS,
+  TILE,
+  expToNextLevel,
+  maxHealthAtLevel,
+  maxManaAtLevel,
+} from "./config";
 import { Level, SOLID, ONEWAY, tileAt, isSolid } from "./level";
 
 export interface PlayerInput {
@@ -81,12 +91,12 @@ export class Player {
   /** Set for one step when the player fell out of the world; main loop snaps the camera. */
   justRespawned = false;
   /** Remaining HP (0 triggers a respawn). */
-  health: number = PLAYER_VITALS.maxHealth;
+  health: number = maxHealthAtLevel(1);
   /** Remaining mana. */
-  mana: number = PLAYER_VITALS.maxMana;
+  mana: number = maxManaAtLevel(1);
   /** Experience points toward the next level. */
   exp: number = 0;
-  /** Current level (increases when exp reaches maxExp). */
+  /** Current level (increases when exp reaches the level requirement). */
   level: number = 1;
   /** Monsters defeated by this character (shown in the character menu). */
   kills: number = 0;
@@ -184,8 +194,8 @@ export class Player {
     this.dashCooldown = 0;
     this.afterimages = [];
     this.justRespawned = false;
-    this.health = PLAYER_VITALS.maxHealth;
-    this.mana = PLAYER_VITALS.maxMana;
+    this.health = this.maxHealth;
+    this.mana = this.maxMana;
     this.invulnTimer = 0;
     this.flashTimer = 0;
     this.hurtTimer = 0;
@@ -215,13 +225,34 @@ export class Player {
     this.invulnTimer = PLAYER_VITALS.invulnTime;
   }
 
-  /** Add experience, levelling up (and carrying over the remainder) as needed. */
-  gainExp(amount: number): void {
+  /** Max HP at the current level. */
+  get maxHealth(): number {
+    return maxHealthAtLevel(this.level);
+  }
+
+  /** Max mana at the current level. */
+  get maxMana(): number {
+    return maxManaAtLevel(this.level);
+  }
+
+  /** Exp needed to reach the next level from the current one. */
+  get expToNextLevel(): number {
+    return expToNextLevel(this.level);
+  }
+
+  /**
+   * Add experience, levelling up (and carrying over the remainder) as needed.
+   * Returns how many levels were gained so callers can play the level-up celebration.
+   */
+  gainExp(amount: number): number {
+    let gained = 0;
     this.exp += amount;
-    while (this.exp >= PLAYER_VITALS.maxExp) {
-      this.exp -= PLAYER_VITALS.maxExp;
+    while (this.exp >= this.expToNextLevel) {
+      this.exp -= this.expToNextLevel;
       this.level += 1;
+      gained += 1;
     }
+    return gained;
   }
 
   /**

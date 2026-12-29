@@ -96,14 +96,71 @@ export const PLAYER_SIZE = { w: 10, h: 20 } as const;
 
 // Player health and how getting bumped by an enemy feels.
 export const PLAYER_VITALS = {
-  maxHealth: 100, // shown in the HUD bar as "health/100"
-  maxMana: 100, // shown in the HUD bar as "mana/100"
-  maxExp: 100, // experience needed to reach the next level
   invulnTime: 1.0, // s of blinking immunity after taking a hit
   hurtTime: 0.18, // s of lost control while knockback carries you
   knockbackX: 130, // px/s away from the enemy
   knockbackY: -170, // px/s upward pop
   flashTime: 0.12, // s the hero flashes red when hurt
+} as const;
+
+// Growth curves: each stat starts at `base` on level 1 and multiplies by
+// `growth` for every level after that. Adjust these numbers to reshape
+// progression without touching the level-up logic.
+export interface GrowthCurve {
+  base: number;
+  growth: number;
+}
+
+export const EXP_CURVE = {
+  base: 100, // exp needed to go from level 1 to level 2
+  growth: 1.5, // multiplier applied to the requirement for each level after 1
+} satisfies GrowthCurve;
+
+export const HEALTH_CURVE = {
+  base: 100, // max HP at level 1
+  growth: 1.1, // multiplier applied to max HP for each level after 1
+} satisfies GrowthCurve;
+
+export const MANA_CURVE = {
+  base: 100, // max mana at level 1
+  growth: 1.1, // multiplier applied to max mana for each level after 1
+} satisfies GrowthCurve;
+
+/** Value of `curve` at a given character `level` (rounded, minimum 1). */
+export function curveValue(curve: GrowthCurve, level: number): number {
+  const steps = Math.max(0, level - 1);
+  return Math.max(1, Math.round(curve.base * Math.pow(curve.growth, steps)));
+}
+
+/** Exp required to advance from `level` to `level + 1`. */
+export function expToNextLevel(level: number): number {
+  return curveValue(EXP_CURVE, level);
+}
+
+/** Max HP at the given character level. */
+export function maxHealthAtLevel(level: number): number {
+  return curveValue(HEALTH_CURVE, level);
+}
+
+/** Max mana at the given character level. */
+export function maxManaAtLevel(level: number): number {
+  return curveValue(MANA_CURVE, level);
+}
+
+// Level-up celebration tuning: banner timing, particles, ring and camera shake.
+export const LEVEL_UP = {
+  duration: 1.6, // s the banner and HUD pulse effects last
+  hudPulseTime: 0.7, // s the level badge stays enlarged
+  hudFlashTime: 0.35, // s the EXP bar flashes white
+  shakeTime: 0.35, // s of camera shake
+  shakeStrength: 3, // max camera shake offset in px
+  ringLife: 0.5, // s expanding shockwave rings take to fade
+  particleCount: 28, // sparkles thrown out from the hero
+  bannerPopTime: 0.22, // s title pop-in animation
+  countUpDelay: 0.12, // s before the LV number starts counting up
+  countUpTime: 0.38, // s to count up to the new level
+  fadeTime: 0.4, // s banner fades/slides out at the end
+  textScale: 2, // level-up title size relative to normal pixel text
 } as const;
 
 // Experience orbs dropped by defeated enemies. They pop out, bounce on the
@@ -140,6 +197,7 @@ export const MUSHROOM = {
   hurtKnockbackY: -120, // px/s upward pop
   flashTime: 0.12, // s the mushroom flashes white when hit by the sword
   deathTime: 0.4, // s the death animation plays before the enemy is removed
+  respawnTime: 60, // s after being defeated before it respawns at its spawn point
 } as const;
 
 // Named colors shared with the sprite generator and manifest. Edit palette.json.
