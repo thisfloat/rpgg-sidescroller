@@ -1,10 +1,11 @@
-export type Action = "left" | "right" | "jump" | "attack" | "dash" | "reset" | "debug";
+export type Action = "left" | "right" | "jump" | "down" | "attack" | "dash" | "reset" | "debug";
 
 // Physical key codes (layout-independent). Add/remove keys here.
 const BINDINGS: Record<Action, string[]> = {
   left: ["ArrowLeft"],
   right: ["ArrowRight"],
   jump: ["ArrowUp", "KeyZ"],
+  down: ["ArrowDown"],
   attack: ["KeyX"],
   dash: ["ShiftLeft"],
   reset: ["KeyR"],
@@ -22,8 +23,10 @@ export class Input {
     }
 
     target.addEventListener("keydown", (e) => {
+      // Leave browser shortcuts (Ctrl/Cmd+R, Ctrl+Shift+R, Alt+Tab, ...) alone.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const action = this.actionByCode.get(e.code);
-      if (action) e.preventDefault(); // stop space/arrows from scrolling the page
+      if (action) e.preventDefault(); // stop arrows from scrolling the page
       if (e.repeat) return;
       this.down.add(e.code);
       this.pressed.add(e.code);

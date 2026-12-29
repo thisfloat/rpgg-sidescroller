@@ -6,6 +6,7 @@ export interface PlayerInput {
   right: boolean;
   jumpHeld: boolean;
   jumpPressed: boolean;
+  downPressed: boolean;
   attackPressed: boolean;
   dashPressed: boolean;
 }
@@ -36,6 +37,20 @@ function approach(value: number, target: number, maxDelta: number): number {
   if (value < target) return Math.min(value + maxDelta, target);
   if (value > target) return Math.max(value - maxDelta, target);
   return value;
+}
+
+/** True when the tile(s) under the feet at (x, y) are one-way platforms and nothing solid. */
+function isOnOneWay(level: Level, x: number, y: number, halfW: number): boolean {
+  const ty = Math.floor((y + 1) / TILE);
+  const tx0 = Math.floor((x - halfW) / TILE);
+  const tx1 = Math.floor((x + halfW - EPS) / TILE);
+  let onOneWay = false;
+  for (let tx = tx0; tx <= tx1; tx++) {
+    const t = tileAt(level, tx, ty);
+    if (t === SOLID) return false;
+    if (t === ONEWAY) onOneWay = true;
+  }
+  return onOneWay;
 }
 
 export class Player {
@@ -83,6 +98,8 @@ export class Player {
   private dashBuffer = 0;
   private airDashUsed = false;
   private afterimageTimer = 0;
+  // Brief window after pressing Down on a one-way platform where it won't catch us.
+  private dropTimer = 0;
   // Last place we stood on solid ground — respawn point after falling into a pit.
   private safeX = 0;
   private safeY = 0;
@@ -161,6 +178,7 @@ export class Player {
     this.dashBuffer = 0;
     this.airDashUsed = false;
     this.afterimageTimer = 0;
+    this.dropTimer = 0;
     this.safeX = x;
     this.safeY = y;
   }
@@ -209,6 +227,7 @@ export class Player {
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.flashTimer = Math.max(0, this.flashTimer - dt);
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    this.dropTimer = Math.max(0, this.dropTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     for (const ghost of this.afterimages) ghost.age += dt;
@@ -314,6 +333,21 @@ export class Player {
     this.coyote = this.onGround ? PHYSICS.coyoteTime : Math.max(0, this.coyote - dt);
     // Jump buffer: remember a jump press for a moment before touching the ground.
     this.buffer = input.jumpPressed && controllable ? PHYSICS.jumpBufferTime : Math.max(0, this.buffer - dt);
+
+    // Pressing Down while standing on a one-way platform drops through it.
+    if (
+      input.downPressed &&
+      this.onGround &&
+      !this.dashing &&
+      controllable &&
+      isOnOneWay(level, this.x, this.y, this.halfW)
+    ) {
+      this.dropTimer = PHYSICS.dropThroughTime;
+      this.onGround = false;
+      this.coyote = 0;
+      this.jumping = false;
+      this.vy = Math.max(this.vy, 0);
+    }
 
     // No jumping out of a dash; a press near the end is buffered and fires on the next step.
     if (this.buffer > 0 && this.coyote > 0 && !this.dashing && controllable) {
@@ -469,7 +503,7 @@ export class Player {
       const topEdge = ty * TILE;
       for (let tx = tx0; tx <= tx1; tx++) {
         const t = tileAt(level, tx, ty);
-        if (t === SOLID || (t === ONEWAY && prevBottom <= topEdge + EPS)) {
+        if (t === SOLID || (t === ONEWAY && this.dropTimer <= 0 && prevBottom <= topEdge + EPS)) {
           ny = topEdge;
           this.vy = 0;
           this.onGround = true;

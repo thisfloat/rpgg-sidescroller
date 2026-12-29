@@ -38,6 +38,16 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+/** Surface runtime crashes in both the console and the on-page status line. */
+function reportCrash(err: unknown, source: string): void {
+  const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  console.error(`[game] ${source}:`, err);
+  const el = document.getElementById("status");
+  if (el) el.textContent = `Game crashed (${source}): ${detail.split("\n")[0]} — see DevTools console`;
+}
+window.addEventListener("error", (e) => reportCrash(e.error ?? e.message, "uncaught error"));
+window.addEventListener("unhandledrejection", (e) => reportCrash(e.reason, "unhandled rejection"));
+
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const statusEl = document.getElementById("status") as HTMLParagraphElement;
 const ctx = canvas.getContext("2d")!;
@@ -96,6 +106,7 @@ async function start(): Promise<void> {
 
   let showDebug = false;
   let jumpLatch = false;
+  let downLatch = false;
   let attackLatch = false;
   let dashLatch = false;
   let acc = 0;
@@ -194,6 +205,7 @@ async function start(): Promise<void> {
 
     // Edge-triggered input is latched until a physics step consumes it.
     if (input.wasPressed("jump")) jumpLatch = true;
+    if (input.wasPressed("down")) downLatch = true;
     if (input.wasPressed("attack")) attackLatch = true;
     if (input.wasPressed("dash")) dashLatch = true;
     if (input.wasPressed("reset")) restart();
@@ -210,10 +222,12 @@ async function start(): Promise<void> {
         right,
         jumpHeld,
         jumpPressed: jumpLatch,
+        downPressed: downLatch,
         attackPressed: attackLatch,
         dashPressed: dashLatch,
       };
       jumpLatch = false;
+      downLatch = false;
       attackLatch = false;
       dashLatch = false;
       player.update(FIXED_DT, stepInput, level);

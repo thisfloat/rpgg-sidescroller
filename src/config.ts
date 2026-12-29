@@ -23,13 +23,14 @@ export const PHYSICS = {
   jumpCutSpeed: 120, // release jump early and upward speed is clamped to this
   coyoteTime: 0.1, // s after leaving a ledge where a jump still works
   jumpBufferTime: 0.12, // s before landing that a jump press is remembered
+  dropThroughTime: 0.2, // s one-way platforms are ignored after pressing Down on one
 } as const;
 
 // Three-hit sword combo tuning. Each entry is one hit; the active window is when
 // `player.attackHitbox` is live. A press during a swing (or shortly after it ends)
 // carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
-  damage: 50, // HP removed from an enemy per connected sword hit
+  damage: 10, // HP removed from an enemy per connected sword hit
   combo: [
     {
       duration: 0.3, // s, full swing including recovery
@@ -96,11 +97,11 @@ export const PLAYER_VITALS = {
 } as const;
 
 // Mushroom enemy tuning. It patrols the ground, turns at walls/ledges, and
-// takes two sword hits (100 HP / 50 damage) to squash.
+// takes five sword hits (50 HP / 10 damage) to squash.
 export const MUSHROOM = {
   size: { w: 12, h: 13 }, // hitbox, bottom-center anchored to the 16x16 frame
   walkSpeed: 26, // px/s
-  health: 100,
+  health: 50,
   contactDamage: 10, // player HP lost when a live mushroom touches the hero
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker
