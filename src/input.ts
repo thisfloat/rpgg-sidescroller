@@ -1,6 +1,9 @@
+import { DASH } from "./config";
+
 export type Action = "left" | "right" | "jump" | "down" | "attack" | "dash" | "reset" | "debug";
 
 // Physical key codes (layout-independent). Add/remove keys here.
+// Dash also triggers by double-tapping Left or Right.
 const BINDINGS: Record<Action, string[]> = {
   left: ["ArrowLeft"],
   right: ["ArrowRight"],
@@ -14,8 +17,12 @@ const BINDINGS: Record<Action, string[]> = {
 
 export class Input {
   private down = new Set<string>();
-  private pressed = new Set<string>();
+  private pressed = new Set<Action>();
   private actionByCode = new Map<string, Action>();
+  private lastTapCode = "";
+  private lastTapTime = -Infinity;
+  /** Dash direction from a double-tap, or 0 for a Shift press (aim by held arrow / facing). */
+  dashDir: 1 | -1 | 0 = 0;
 
   constructor(target: Window = window) {
     for (const action of Object.keys(BINDINGS) as Action[]) {
@@ -29,7 +36,22 @@ export class Input {
       if (action) e.preventDefault(); // stop arrows from scrolling the page
       if (e.repeat) return;
       this.down.add(e.code);
-      this.pressed.add(e.code);
+      if (action) this.pressed.add(action);
+      if (action === "dash") this.dashDir = 0;
+
+      // Double-tap Left/Right to dash in that direction.
+      if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+        const now = performance.now() / 1000;
+        if (this.lastTapCode === e.code && now - this.lastTapTime <= DASH.doubleTapWindow) {
+          this.pressed.add("dash");
+          this.dashDir = e.code === "ArrowLeft" ? -1 : 1;
+          this.lastTapCode = "";
+          this.lastTapTime = -Infinity;
+        } else {
+          this.lastTapCode = e.code;
+          this.lastTapTime = now;
+        }
+      }
     });
     target.addEventListener("keyup", (e) => {
       this.down.delete(e.code);
@@ -37,6 +59,8 @@ export class Input {
     // Alt-tabbing away shouldn't leave keys "stuck".
     target.addEventListener("blur", () => {
       this.down.clear();
+      this.lastTapCode = "";
+      this.lastTapTime = -Infinity;
     });
   }
 
@@ -46,7 +70,7 @@ export class Input {
 
   /** True only on the frame the key went down (until endFrame is called). */
   wasPressed(action: Action): boolean {
-    return BINDINGS[action].some((code) => this.pressed.has(code));
+    return this.pressed.has(action);
   }
 
   endFrame(): void {

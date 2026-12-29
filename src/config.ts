@@ -78,12 +78,14 @@ export const ATTACK = {
   restartDelay: 0.25, // s pause after hit 3 finishes before a new combo can start
 } as const;
 
-// Dash tuning (Left Shift). A short, gravity-free horizontal burst in the held
-// direction (or facing direction if nothing is held). Usable once per airtime.
+// Dash tuning (Left Shift, or double-tap Left/Right). A short, gravity-free
+// horizontal burst in the double-tapped/held direction (or facing). Usable once
+// per airtime.
 export const DASH = {
   duration: 0.12, // s of high-speed travel
   speed: 330, // px/s while dashing -> ~40 px total (2.5 tiles)
   cooldown: 0.28, // s after a dash ends before the next one can start
+  doubleTapWindow: 0.28, // s between two taps of the same arrow to trigger a dash
   bufferTime: 0.1, // s a press just before the dash is available is remembered
   afterimageInterval: 0.04, // s between afterimages dropped along the dash
   afterimageLife: 0.18, // s each afterimage takes to fade out

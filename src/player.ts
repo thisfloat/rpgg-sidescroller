@@ -9,6 +9,8 @@ export interface PlayerInput {
   downPressed: boolean;
   attackPressed: boolean;
   dashPressed: boolean;
+  /** Direction of the double-tapped arrow, or 0 to aim by held arrow / facing. */
+  dashDir: 1 | -1 | 0;
 }
 
 export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack" | "dash";
@@ -103,6 +105,7 @@ export class Player {
   private dashing = false;
   private dashDir: 1 | -1 = 1;
   private dashBuffer = 0;
+  private dashBufferDir: 1 | -1 | 0 = 0;
   private airDashUsed = false;
   private afterimageTimer = 0;
   // Brief window after pressing Down on a one-way platform where it won't catch us.
@@ -185,6 +188,7 @@ export class Player {
     this.dashing = false;
     this.dashDir = 1;
     this.dashBuffer = 0;
+    this.dashBufferDir = 0;
     this.airDashUsed = false;
     this.afterimageTimer = 0;
     this.dropTimer = 0;
@@ -236,6 +240,7 @@ export class Player {
     this.dashing = false;
     this.dashTime = 0;
     this.dashBuffer = 0;
+    this.dashBufferDir = 0;
     return applied;
   }
 
@@ -309,8 +314,14 @@ export class Player {
     }
 
     // Same buffering idea for the dash. Pressing dash mid-swing cancels the attack
-    // into a dash, aimed by whichever movement arrow is held (or facing if none).
-    this.dashBuffer = input.dashPressed && controllable ? DASH.bufferTime : Math.max(0, this.dashBuffer - dt);
+    // into a dash aimed by the double-tapped arrow, or the held movement arrow /
+    // facing for a Shift press.
+    if (input.dashPressed && controllable) {
+      this.dashBuffer = DASH.bufferTime;
+      this.dashBufferDir = input.dashDir;
+    } else {
+      this.dashBuffer = Math.max(0, this.dashBuffer - dt);
+    }
     if (this.dashing) {
       this.dashTime += dt;
       if (this.dashTime >= DASH.duration) this.endDash();
@@ -319,7 +330,7 @@ export class Player {
       this.dashCooldown <= 0 &&
       (this.onGround || !this.airDashUsed)
     ) {
-      this.startDash(dir);
+      this.startDash(this.dashBufferDir || dir);
     }
 
     if (
@@ -458,7 +469,7 @@ export class Player {
     this.lungeTimer = 0;
   }
 
-  /** Begin a dash toward `dir` if held, otherwise where we already face. */
+  /** Begin a dash toward `dir` if nonzero, otherwise where we already face. */
   private startDash(dir: number): void {
     // A dash cancels any sword swing in progress, dropping the combo.
     this.cancelAttack();
