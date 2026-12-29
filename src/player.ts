@@ -145,6 +145,16 @@ export class Player {
     return this.attacking && this.attackTime >= activeStart && this.attackTime < activeEnd;
   }
 
+  /** World-space body hitbox, bottom-center anchored to (x, y). */
+  get hitbox(): Rect {
+    return {
+      x: this.x - this.halfW,
+      y: this.y - this.height,
+      w: PLAYER_SIZE.w,
+      h: PLAYER_SIZE.h,
+    };
+  }
+
   /** World-space hitbox while the blade is active, otherwise null. */
   get attackHitbox(): Rect | null {
     if (!this.isAttackActive) return null;
@@ -506,6 +516,42 @@ export class Player {
       age: 0,
       life: DASH.afterimageLife,
     });
+  }
+
+  /**
+   * Push the player's body out of a solid box (e.g. a live enemy) so you can't
+   * walk through it. Resolves horizontally first, falling back to the vertical
+   * axis only if a wall blocks the sideways push.
+   */
+  resolveBodyCollision(box: Rect, level: Level): void {
+    const w = PLAYER_SIZE.w;
+    const h = PLAYER_SIZE.h;
+    const left = this.x - w / 2;
+    const top = this.y - h;
+    const overlapX = Math.min(left + w, box.x + box.w) - Math.max(left, box.x);
+    const overlapY = Math.min(this.y, box.y + box.h) - Math.max(top, box.y);
+    if (overlapX <= 0 || overlapY <= 0) return;
+
+    const bodyCenterX = box.x + box.w / 2;
+    // Push away from the body's center; on an exact tie back off the way we face.
+    const dir = this.x > bodyCenterX ? 1 : this.x < bodyCenterX ? -1 : -this.facing;
+    this.moveX(dir * overlapX, level);
+    if (dir > 0 ? this.vx < 0 : this.vx > 0) this.vx = 0;
+
+    // A wall may have stopped the sideways push; resolve on Y if still overlapping.
+    const nx0 = this.x - w / 2;
+    const ny0 = this.y - h;
+    const stillOverlapping =
+      nx0 < box.x + box.w && nx0 + w > box.x && ny0 < box.y + box.h && this.y > box.y;
+    if (!stillOverlapping) return;
+    const overlapYNow = Math.min(this.y, box.y + box.h) - Math.max(ny0, box.y);
+    if (overlapYNow <= 0) return;
+    const playerCenterY = this.y - h / 2;
+    const bodyCenterY = box.y + box.h / 2;
+    const dirY = playerCenterY < bodyCenterY ? -1 : 1;
+    this.moveY(dirY * overlapYNow, level);
+    if (dirY < 0) this.vy = Math.min(this.vy, 0);
+    else this.vy = Math.max(this.vy, 0);
   }
 
   /** Move horizontally, then push out of any solid tile we ended up inside. */

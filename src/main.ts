@@ -175,9 +175,13 @@ async function start(): Promise<void> {
       // Player hitbox
       ctx.strokeStyle = "#ff3366";
       ctx.lineWidth = 1;
-      const hx = Math.round(player.x - PLAYER_SIZE.w / 2) - camX;
-      const hy = Math.round(player.y - PLAYER_SIZE.h) - camY;
-      ctx.strokeRect(hx + 0.5, hy + 0.5, PLAYER_SIZE.w - 1, PLAYER_SIZE.h - 1);
+      const body = player.hitbox;
+      ctx.strokeRect(
+        Math.round(body.x) - camX + 0.5,
+        Math.round(body.y) - camY + 0.5,
+        body.w - 1,
+        body.h - 1,
+      );
 
       // Sword hitbox (only exists during the active part of a swing)
       const sword = player.attackHitbox;
@@ -253,22 +257,19 @@ async function start(): Promise<void> {
         }
       }
 
-      // Enemy contact damages the player (with knockback + i-frames).
-      const playerBox: Rect = {
-        x: player.x - PLAYER_SIZE.w / 2,
-        y: player.y - PLAYER_SIZE.h,
-        w: PLAYER_SIZE.w,
-        h: PLAYER_SIZE.h,
-      };
+      // Enemy contact damages the player (with knockback + i-frames) and the
+      // live body pushes the player out so you can't walk through enemies.
       for (const enemy of enemies) {
         if (enemy.isDead) continue;
-        if (!rectsOverlap(playerBox, enemy.hitbox)) continue;
+        const enemyBox = enemy.hitbox;
+        if (!rectsOverlap(player.hitbox, enemyBox)) continue;
         const dealt = player.takeDamage(MUSHROOM.contactDamage, enemy.x);
         if (dealt > 0) {
           // Red popup = damage taken by the player.
           spawnDamage(player.x, player.y - PLAYER_SIZE.h - 4, dealt, COLORS.wine);
-          if (player.health <= 0) player.respawn();
         }
+        player.resolveBodyCollision(enemyBox, level);
+        if (player.health <= 0) player.respawn();
       }
 
       // Drop enemies whose squash animation has finished.
