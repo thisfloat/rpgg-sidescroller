@@ -4,7 +4,7 @@ import { LEVEL, Level } from "./level";
 import { Player } from "./player";
 import { Camera } from "./camera";
 import { loadSpriteSheet, drawAnimation, SpriteSheet } from "./sprites";
-import { makeSky, drawBackground, drawTiles, drawSlash } from "./render";
+import { makeSky, drawBackground, drawTiles, drawSlash, drawDashTrail } from "./render";
 
 declare global {
   interface Window {
@@ -50,6 +50,7 @@ async function start(): Promise<void> {
   let showDebug = false;
   let jumpLatch = false;
   let attackLatch = false;
+  let dashLatch = false;
   let acc = 0;
   let last = performance.now();
   let elapsed = 0;
@@ -78,8 +79,12 @@ async function start(): Promise<void> {
     // The sprite frame is bottom-center anchored to the hitbox.
     const dx = Math.round(player.x) - sheet.frameWidth / 2;
     const dy = Math.round(player.y) - sheet.frameHeight;
-    const animTime = player.state === "attack" ? player.attackTime : player.animTime;
-    drawAnimation(ctx, sheet, player.state, animTime, dx, dy, player.facing === -1);
+    const animTime =
+      player.state === "attack" ? player.attackTime : player.state === "dash" ? player.dashTime : player.animTime;
+    // Sheets painted before the dash row existed fall back to the run frames.
+    const anim = sheet.animations[player.state] ? player.state : "run";
+    drawDashTrail(ctx, sheet, player);
+    drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
     drawSlash(ctx, player);
     ctx.restore();
 
@@ -118,6 +123,7 @@ async function start(): Promise<void> {
     // Edge-triggered input is latched until a physics step consumes it.
     if (input.wasPressed("jump")) jumpLatch = true;
     if (input.wasPressed("attack")) attackLatch = true;
+    if (input.wasPressed("dash")) dashLatch = true;
     if (input.wasPressed("reset")) restart();
     if (input.wasPressed("debug")) showDebug = !showDebug;
 
@@ -133,9 +139,11 @@ async function start(): Promise<void> {
         jumpHeld,
         jumpPressed: jumpLatch,
         attackPressed: attackLatch,
+        dashPressed: dashLatch,
       };
       jumpLatch = false;
       attackLatch = false;
+      dashLatch = false;
       player.update(FIXED_DT, stepInput, level);
       if (player.justRespawned) {
         player.justRespawned = false;

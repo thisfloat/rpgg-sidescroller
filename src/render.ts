@@ -1,6 +1,7 @@
 import { ATTACK, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
+import { drawAnimation, type SpriteSheet } from "./sprites";
 
 // ---------------------------------------------------------------- helpers ---
 
@@ -299,6 +300,34 @@ export function drawSlash(ctx: CanvasRenderingContext2D, player: Player): void {
       ctx.fillRect(worldX, worldY, 1, 1);
     }
   }
+}
+
+// ------------------------------------------------------------- dash afterimages ---
+
+/**
+ * Draws the fading copies of the hero left behind by a dash, oldest first.
+ * Call inside the camera-translated context, before drawing the hero itself.
+ * Older sprite sheets without a "dash" row fall back to the "run" frames.
+ */
+export function drawDashTrail(ctx: CanvasRenderingContext2D, sheet: SpriteSheet, player: Player): void {
+  if (player.afterimages.length === 0) return;
+  const anim = sheet.animations["dash"] ? "dash" : "run";
+  ctx.save();
+  for (const ghost of player.afterimages) {
+    const fade = 1 - ghost.age / ghost.life; // 1 -> 0
+    // Step the alpha in quarters so the fade stays chunky like the pixel art.
+    ctx.globalAlpha = 0.55 * (Math.ceil(fade * 4) / 4);
+    drawAnimation(
+      ctx,
+      sheet,
+      anim,
+      ghost.time,
+      Math.round(ghost.x) - sheet.frameWidth / 2,
+      Math.round(ghost.y) - sheet.frameHeight,
+      ghost.facing === -1,
+    );
+  }
+  ctx.restore();
 }
 
 /** Draws visible tiles. Call inside a context already translated by (-camX, -camY). */

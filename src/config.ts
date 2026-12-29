@@ -39,6 +39,17 @@ export const ATTACK = {
   },
 } as const;
 
+// Dash tuning (Left Shift). A short, gravity-free horizontal burst in the held
+// direction (or facing direction if nothing is held). Usable once per airtime.
+export const DASH = {
+  duration: 0.16, // s of high-speed travel
+  speed: 330, // px/s while dashing -> ~55 px total (3.4 tiles)
+  cooldown: 0.28, // s after a dash ends before the next one can start
+  bufferTime: 0.1, // s a press just before the dash is available is remembered
+  afterimageInterval: 0.04, // s between afterimages dropped along the dash
+  afterimageLife: 0.18, // s each afterimage takes to fade out
+} as const;
+
 // Collision box of the player (the sprite itself is 32x24, anchored bottom-center).
 export const PLAYER_SIZE = { w: 10, h: 20 } as const;
 

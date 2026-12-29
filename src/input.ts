@@ -1,11 +1,12 @@
-export type Action = "left" | "right" | "jump" | "attack" | "reset" | "debug";
+export type Action = "left" | "right" | "jump" | "attack" | "dash" | "reset" | "debug";
 
 // Physical key codes (layout-independent). Add/remove keys here.
 const BINDINGS: Record<Action, string[]> = {
-  left: ["ArrowLeft", "KeyA"],
-  right: ["ArrowRight", "KeyD"],
-  jump: ["Space", "ArrowUp", "KeyW", "KeyZ"],
-  attack: ["KeyX", "KeyJ"],
+  left: ["ArrowLeft"],
+  right: ["ArrowRight"],
+  jump: ["ArrowUp", "KeyZ"],
+  attack: ["KeyX"],
+  dash: ["ShiftLeft"],
   reset: ["KeyR"],
   debug: ["F2"],
 };

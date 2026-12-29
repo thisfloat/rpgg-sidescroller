@@ -32,6 +32,12 @@
       "frames": 4,
       "fps": 14,
       "loop": false
+    },
+    "dash": {
+      "row": 5,
+      "frames": 2,
+      "fps": 12,
+      "loop": true
     }
   }
 }

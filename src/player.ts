@@ -1,4 +1,4 @@
-import { ATTACK, PHYSICS, PLAYER_SIZE, TILE } from "./config";
+import { ATTACK, DASH, PHYSICS, PLAYER_SIZE, TILE } from "./config";
 import { Level, SOLID, ONEWAY, tileAt, isSolid } from "./level";
 
 export interface PlayerInput {
@@ -7,15 +7,27 @@ export interface PlayerInput {
   jumpHeld: boolean;
   jumpPressed: boolean;
   attackPressed: boolean;
+  dashPressed: boolean;
 }
 
-export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack";
+export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack" | "dash";
 
 export interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+/** A fading copy of the hero left behind by a dash (drawn by render.ts). */
+export interface Afterimage {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  /** Seconds into the dash when it was dropped, for picking the animation frame. */
+  time: number;
+  age: number;
+  life: number;
 }
 
 const EPS = 1e-4;
@@ -39,6 +51,12 @@ export class Player {
   animTime = 0;
   /** Seconds elapsed in the current sword swing (0 when not swinging). */
   attackTime = 0;
+  /** Seconds elapsed in the current dash (0 when not dashing). */
+  dashTime = 0;
+  /** Seconds until the next dash is allowed (0 = ready). */
+  dashCooldown = 0;
+  /** Fading copies of the hero left behind while dashing, oldest first. */
+  afterimages: Afterimage[] = [];
   /** Set for one step when the player fell out of the world; main loop snaps the camera. */
   justRespawned = false;
 
@@ -47,6 +65,11 @@ export class Player {
   private jumping = false;
   private attacking = false;
   private attackBuffer = 0;
+  private dashing = false;
+  private dashDir: 1 | -1 = 1;
+  private dashBuffer = 0;
+  private airDashUsed = false;
+  private afterimageTimer = 0;
   // Last place we stood on solid ground — respawn point after falling into a pit.
   private safeX = 0;
   private safeY = 0;
@@ -60,6 +83,10 @@ export class Player {
 
   get isAttacking(): boolean {
     return this.attacking;
+  }
+
+  get isDashing(): boolean {
+    return this.dashing;
   }
 
   /** True only while the blade can hit things (the middle of the swing). */
@@ -89,12 +116,20 @@ export class Player {
     this.state = "idle";
     this.animTime = 0;
     this.attackTime = 0;
+    this.dashTime = 0;
+    this.dashCooldown = 0;
+    this.afterimages = [];
     this.justRespawned = false;
     this.coyote = 0;
     this.buffer = 0;
     this.jumping = false;
     this.attacking = false;
     this.attackBuffer = 0;
+    this.dashing = false;
+    this.dashDir = 1;
+    this.dashBuffer = 0;
+    this.airDashUsed = false;
+    this.afterimageTimer = 0;
     this.safeX = x;
     this.safeY = y;
   }
@@ -107,10 +142,18 @@ export class Player {
   update(dt: number, input: PlayerInput, level: Level): void {
     this.animTime += dt;
 
-    // ---- facing + sword attack ------------------------------------------------
+    // ---- timers: dash cooldown + fading dash afterimages ------------------------
+    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    for (const ghost of this.afterimages) ghost.age += dt;
+    while (this.afterimages.length > 0 && this.afterimages[0].age >= this.afterimages[0].life) {
+      this.afterimages.shift();
+    }
+
+    // ---- facing + dash + sword attack -------------------------------------------
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    // Turn before starting a swing so a same-step attack goes the way you pressed.
-    if (dir !== 0 && !this.attacking) this.facing = dir > 0 ? 1 : -1;
+    // Turn before starting a swing/dash so a same-step press goes the way you pressed.
+    // Swings and dashes lock facing until they finish.
+    if (dir !== 0 && !this.attacking && !this.dashing) this.facing = dir > 0 ? 1 : -1;
 
     // A press during recovery is remembered and starts the next swing on the first free step.
     this.attackBuffer = input.attackPressed ? ATTACK.bufferTime : Math.max(0, this.attackBuffer - dt);
@@ -121,15 +164,33 @@ export class Player {
         this.attackTime = 0;
       }
     }
-    if (this.attackBuffer > 0 && !this.attacking) {
+
+    // Same buffering idea for the dash. It can't start mid-swing; a dash that was
+    // buffered near the end of a swing fires as soon as the swing finishes.
+    this.dashBuffer = input.dashPressed ? DASH.bufferTime : Math.max(0, this.dashBuffer - dt);
+    if (this.dashing) {
+      this.dashTime += dt;
+      if (this.dashTime >= DASH.duration) this.endDash();
+    } else if (
+      this.dashBuffer > 0 &&
+      !this.attacking &&
+      this.dashCooldown <= 0 &&
+      (this.onGround || !this.airDashUsed)
+    ) {
+      this.startDash(dir);
+    }
+
+    if (this.attackBuffer > 0 && !this.attacking && !this.dashing) {
       this.attacking = true;
       this.attackTime = 0;
       this.attackBuffer = 0;
     }
 
     // ---- horizontal movement -------------------------------------------------
-    // Facing is locked mid-swing; pressing the other way brakes instead of turning.
-    if (dir !== 0 && (!this.attacking || dir === this.facing)) {
+    if (this.dashing) {
+      this.vx = this.dashDir * DASH.speed;
+    } else if (dir !== 0 && (!this.attacking || dir === this.facing)) {
+      // Facing is locked mid-swing; pressing the other way brakes instead of turning.
       const accel = this.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
       this.vx = approach(this.vx, dir * PHYSICS.runSpeed, accel * dt);
     } else {
@@ -143,7 +204,8 @@ export class Player {
     // Jump buffer: remember a jump press for a moment before touching the ground.
     this.buffer = input.jumpPressed ? PHYSICS.jumpBufferTime : Math.max(0, this.buffer - dt);
 
-    if (this.buffer > 0 && this.coyote > 0) {
+    // No jumping out of a dash; a press near the end is buffered and fires on the next step.
+    if (this.buffer > 0 && this.coyote > 0 && !this.dashing) {
       this.vy = -PHYSICS.jumpSpeed;
       this.buffer = 0;
       this.coyote = 0;
@@ -159,10 +221,21 @@ export class Player {
     if (this.vy >= 0) this.jumping = false;
 
     // ---- gravity + collision ---------------------------------------------------
-    this.vy = Math.min(this.vy + PHYSICS.gravity * dt, PHYSICS.maxFallSpeed);
+    if (this.dashing) {
+      // Dashes are flat and gravity-free: a pure horizontal burst.
+      this.vy = 0;
+      this.moveX(this.vx * dt, level);
+      this.moveY(0, level); // keeps onGround honest when dashing off a ledge
+      if (this.vx === 0) this.endDash(); // hitting a wall ends the dash early
+      this.dropAfterimage(dt);
+    } else {
+      this.vy = Math.min(this.vy + PHYSICS.gravity * dt, PHYSICS.maxFallSpeed);
+      this.moveX(this.vx * dt, level);
+      this.moveY(this.vy * dt, level);
+    }
 
-    this.moveX(this.vx * dt, level);
-    this.moveY(this.vy * dt, level);
+    // Touching the ground refreshes the once-per-airtime dash.
+    if (this.onGround) this.airDashUsed = false;
 
     // Fell out of the world (bottomless pit).
     if (this.y > level.pixelHeight + 48) {
@@ -181,10 +254,48 @@ export class Player {
     }
 
     // ---- animation state -------------------------------------------------------
-    if (this.attacking) this.state = "attack";
+    if (this.dashing) this.state = "dash";
+    else if (this.attacking) this.state = "attack";
     else if (!this.onGround) this.state = this.vy < 0 ? "jump" : "fall";
     else if (Math.abs(this.vx) > 8) this.state = "run";
     else this.state = "idle";
+  }
+
+  /** Begin a dash toward `dir` if held, otherwise where we already face. */
+  private startDash(dir: number): void {
+    this.dashing = true;
+    this.dashTime = 0;
+    this.dashBuffer = 0;
+    if (dir !== 0) this.facing = dir > 0 ? 1 : -1;
+    this.dashDir = this.facing;
+    if (!this.onGround) this.airDashUsed = true;
+    this.vy = 0;
+    this.jumping = false;
+    this.afterimageTimer = 0; // drop the first ghost on this very step
+  }
+
+  private endDash(): void {
+    this.dashing = false;
+    this.dashTime = 0;
+    this.dashCooldown = DASH.cooldown;
+    // The burst stops when the dash does: carry on at run speed if still moving,
+    // or stay stopped if a wall ate the velocity. Holding the direction keeps
+    // running seamlessly; letting go brakes to a stop.
+    if (this.vx !== 0) this.vx = this.dashDir * PHYSICS.runSpeed;
+  }
+
+  private dropAfterimage(dt: number): void {
+    this.afterimageTimer -= dt;
+    if (this.afterimageTimer > 0) return;
+    this.afterimageTimer += DASH.afterimageInterval;
+    this.afterimages.push({
+      x: this.x,
+      y: this.y,
+      facing: this.facing,
+      time: this.dashTime,
+      age: 0,
+      life: DASH.afterimageLife,
+    });
   }
 
   /** Move horizontally, then push out of any solid tile we ended up inside. */

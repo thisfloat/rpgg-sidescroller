@@ -19,7 +19,7 @@ Other scripts:
 | `npm run preview` | Serve the production build |
 | `npm run sprites:placeholder` | Regenerate `public/sprites/player.png` + `player.json` from `scripts/make-placeholder-sprite.mjs` |
 
-**Controls:** `← →` / `A D` move · `Space` / `W` / `↑` / `Z` jump (hold for a higher jump) · `X` / `J` sword attack · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
+**Controls:** `← →` move · `↑` / `Z` jump (hold for a higher jump) · `X` sword attack · `Left Shift` dash · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
 
 ## What's already in
 
@@ -33,8 +33,9 @@ Other scripts:
 - Deadzone camera with look-ahead in the facing direction, clamped to the level bounds.
 - A 6-screen test level with gaps, platform hops, stairs and a bottomless pit. Falling in a pit respawns you at the last solid ground you stood on.
 - Sword attack (`X` / `J`): a 0.30 s swing that works on the ground or in the air, locks facing while swinging, lets you keep moving forward, and buffers a press made during recovery into the next swing. The blade is dangerous during the middle 0.14 s (`player.attackHitbox`), with a pixel-art slash arc and a 4-frame windup → slash → follow-through → recovery animation. `F2` draws the live sword hitbox in gold.
+- Dash (`Left Shift`): a 0.16 s, gravity-free horizontal burst (~3.4 tiles) in the direction you're holding, or your facing direction if nothing is held. It works on the ground and once per airtime (touching the ground refreshes it), locks facing for its duration, ends at normal run speed (holding the direction keeps you running, letting go brakes to a stop), ends early against a wall, and has a 0.28 s cooldown after it finishes. A press made during the cooldown (or late in a sword swing) is buffered for 0.1 s. Dashing leaves a short trail of fading afterimages; the dash row in the sprite sheet animates it.
 - Data-driven sprite animation: the game knows nothing about the hero except a PNG + JSON manifest.
-- Placeholder art generated in code: 32×24 hero (with room for the sword), 5 animations (idle, run, jump, fall, attack), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`.
+- Placeholder art generated in code: 32×24 hero (with room for the sword), 6 animations (idle, run, jump, fall, attack, dash), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`.
 
 ## Project layout
 
@@ -42,17 +43,17 @@ Other scripts:
 palette.json                 the single source of truth for colors (game, tiles, sky, sprite generator)
 index.html                   page shell, hint line, canvas
 public/sprites/
-  player.png                 4x5 grid of 32x24 frames (generated placeholder — paint over it!)
+  player.png                 4x6 grid of 32x24 frames (generated placeholder — paint over it!)
   player.json                animation manifest
 scripts/make-placeholder-sprite.mjs   draws the placeholder sheet and writes the PNG (no dependencies)
 src/
-  config.ts                  resolution, fixed timestep, ALL physics + attack tuning numbers
+  config.ts                  resolution, fixed timestep, ALL physics + attack + dash tuning numbers
   input.ts                   key bindings, held/pressed state
   level.ts                   the level as ASCII art + tile queries
-  player.ts                  movement, jump rules, sword swing + hitbox, tile collision, respawn
+  player.ts                  movement, jump rules, sword swing + hitbox, dash, tile collision, respawn
   camera.ts                  deadzone + look-ahead camera
   sprites.ts                 sprite sheet loader + animation playback
-  render.ts                  sky, clouds, parallax hills, tiles, slash arc
+  render.ts                  sky, clouds, parallax hills, tiles, slash arc, dash afterimages
   main.ts                    game loop, wiring, debug overlay
 ```
 
@@ -65,7 +66,7 @@ Open `public/sprites/player.png` in **Pixelorama**, **LibreSprite**, **Aseprite*
 | Property | Value |
 | --- | --- |
 | Frame size | 32 × 24 px |
-| Sheet layout | 4 columns × 5 rows (frame `(col, row)` is at `(col*32, row*24)`) |
+| Sheet layout | 4 columns × 6 rows (frame `(col, row)` is at `(col*32, row*24)`) |
 | Facing | drawn facing **right**; the game mirrors it for left |
 | Anchor | feet touch the bottom row of the frame (row 23), body centered around x = 16 |
 | Collision box | 10 × 20 px, bottom-center anchored to the frame (so 11 px of frame overhang left/right, 4 px above the hitbox top) |
@@ -83,17 +84,19 @@ Open `public/sprites/player.png` in **Pixelorama**, **LibreSprite**, **Aseprite*
     "run":  { "row": 1, "frames": 4, "fps": 12, "loop": true },
     "jump": { "row": 2, "frames": 1, "fps": 1,  "loop": false },
     "fall": { "row": 3, "frames": 1, "fps": 1,  "loop": false },
-    "attack": { "row": 4, "frames": 4, "fps": 14, "loop": false }
+    "attack": { "row": 4, "frames": 4, "fps": 14, "loop": false },
+    "dash": { "row": 5, "frames": 2, "fps": 12, "loop": true }
   }
 }
 ```
 
-Change `frames`, `fps`, `row` or `frameWidth`/`frameHeight` to match your sheet — no code changes needed. The state names `idle`, `run`, `jump`, `fall`, `attack` are what `player.ts` selects between. The attack row plays a windup, rising slash, follow-through and recovery; the game draws the slash arc separately in `render.ts` and uses `ATTACK.activeStart` / `ATTACK.activeEnd` for the hitbox, so keep those in sync with your attack frame timing.
+Change `frames`, `fps`, `row` or `frameWidth`/`frameHeight` to match your sheet — no code changes needed. The state names `idle`, `run`, `jump`, `fall`, `attack`, `dash` are what `player.ts` selects between. The attack row plays a windup, rising slash, follow-through and recovery; the game draws the slash arc separately in `render.ts` and uses `ATTACK.activeStart` / `ATTACK.activeEnd` for the hitbox, so keep those in sync with your attack frame timing. The dash row loops for the duration of the dash and is also used for the afterimage trail; if your manifest has no `dash` entry the game falls back to the `run` frames, so older sheets still load.
 
 ## Tuning and editing
 
 - **Feel:** every number (run speed, gravity, jump velocity, jump cut, coyote time, jump buffer, accelerations) is in `PHYSICS` in `src/config.ts`. Save → the browser hot-reloads.
 - **Sword:** `ATTACK` in `src/config.ts` holds swing duration, the active hitbox window, input buffer, and the hitbox extents (`near`/`far` in front of the player's center, `top`/`bottom` above the feet). The slash arc's pixel colors and geometry live in `render.ts` (`SLASH`).
+- **Dash:** `DASH` in `src/config.ts` holds dash duration, speed, cooldown, input buffer, and how often/long the afterimages are dropped and how fast they fade. Total dash distance is `duration * speed`.
 - **Level:** `SEGMENTS` in `src/level.ts` is ASCII art — each segment is 16 rows × 20 columns, laid side by side. `.` empty, `#` solid, `=` one-way platform, `P` spawn. Rows are validated on load with a clear error if a row is the wrong length.
 - **Palette:** `palette.json`. Renaming a color breaks references; changing a hex value re-colors everything (tiles and sky pick it up automatically; re-run `npm run sprites:placeholder` to recolor the placeholder hero, or just repaint your own sheet).
 - **Console:** `window.__game` exposes `{ player, camera, level }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window).

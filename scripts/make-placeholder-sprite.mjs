@@ -1,5 +1,5 @@
 // Draws a placeholder player sprite sheet and writes:
-//   public/sprites/player.png   (4 columns x 5 rows of 32x24 frames)
+//   public/sprites/player.png   (4 columns x 6 rows of 32x24 frames)
 //   public/sprites/player.json  (animation manifest the game reads)
 //
 // You can paint over player.png in any pixel editor (Pixelorama, LibreSprite, Aseprite).
@@ -30,7 +30,7 @@ for (const [name, hex] of Object.entries(palette)) {
 const FRAME_W = 32;
 const FRAME_H = 24;
 const COLS = 4;
-const ROWS = 5;
+const ROWS = 6;
 const SHEET_W = FRAME_W * COLS;
 const SHEET_H = FRAME_H * ROWS;
 const sheet = new Uint8Array(SHEET_W * SHEET_H * 4);
@@ -237,6 +237,9 @@ drawHero(2, 4, { bob: 0, legs: [[3, 0], [10, 0]], arm: "forward", scarf: 3 });
 drawSword(2, 4, 13, 13, 22, 19);
 drawHero(3, 4, { bob: 0, legs: [[5, 0], [8, 0]], arm: "forward", scarf: 4 });
 drawSword(3, 4, 13, 13, 19, 22);
+// Row 5: dash (2 frames): low wide lunge -> feet-up glide, scarf streaming flat behind
+drawHero(0, 5, { bob: 1, legs: [[3, 0], [10, 0]], arm: "forward", scarf: 2 });
+drawHero(1, 5, { bob: 0, legs: [[6, 1], [9, 1]], arm: "back", scarf: 2 });
 
 // -------------------------------------------------------------- PNG output ---
 const CRC_TABLE = new Uint32Array(256);
@@ -290,6 +293,8 @@ const manifest = {
     fall: { row: 3, frames: 1, fps: 1, loop: false },
     // 4 frames at 14 fps = 0.286 s, held to fill ATTACK.duration (0.30 s).
     attack: { row: 4, frames: 4, fps: 14, loop: false },
+    // 2 frames at 12 fps = 0.167 s, loops for the whole DASH.duration (0.16 s).
+    dash: { row: 5, frames: 2, fps: 12, loop: true },
   },
 };
 
