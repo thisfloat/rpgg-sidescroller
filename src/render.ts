@@ -531,13 +531,16 @@ export function drawHud(ctx: CanvasRenderingContext2D, player: Player): void {
   const expBarH = 5;
   const expY = VIEW_H - expBarH - 3;
   const expRatio = Math.min(1, Math.max(0, exp / maxExp));
-  ctx.fillStyle = COLORS.night;
-  ctx.fillRect(x, expY, expBarW, expBarH);
-  const expFillW = Math.round(expBarW * expRatio);
+  const expFillW = Math.round((expBarW - 2) * expRatio);
   if (expFillW > 0) {
     ctx.fillStyle = COLORS.gold;
-    ctx.fillRect(x, expY, expFillW, expBarH);
+    ctx.fillRect(x + 1, expY + 1, expFillW, expBarH - 2);
   }
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, expY, expBarW, 1);
+  ctx.fillRect(x, expY + expBarH - 1, expBarW, 1);
+  ctx.fillRect(x, expY + 1, 1, expBarH - 2);
+  ctx.fillRect(x + expBarW - 1, expY + 1, 1, expBarH - 2);
   const expText = `${exp}/${maxExp}`;
   drawPixelTextOutlined(
     ctx,
