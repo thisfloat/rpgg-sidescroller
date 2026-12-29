@@ -1,5 +1,6 @@
 import {
   ATTACK,
+  CHARGE_ATTACK,
   DASH,
   PHYSICS,
   PLAYER_SIZE,
@@ -18,6 +19,7 @@ export interface PlayerInput {
   jumpPressed: boolean;
   downPressed: boolean;
   attackPressed: boolean;
+  attackHeld: boolean;
   dashPressed: boolean;
 }
 
@@ -38,6 +40,23 @@ export interface Afterimage {
   /** Seconds into the dash when it was dropped, for picking the animation frame. */
   time: number;
   age: number;
+  life: number;
+}
+
+/** A fading energy wake marking the horizontal corridor hit by a charged dash. */
+export interface ChargedDashWake {
+  /** Hero center x where the charged dash started. */
+  startX: number;
+  /** Hero center x reached by the charged dash. */
+  endX: number;
+  /** Feet y of the dash path. */
+  y: number;
+  facing: 1 | -1;
+  /** Seconds since the charged dash started. */
+  age: number;
+  /** Age at which the dash ended (null while it is still travelling). */
+  endedAge: number | null;
+  /** Seconds the corridor lingers after the dash ends. */
   life: number;
 }
 
@@ -80,12 +99,18 @@ export class Player {
   comboStep = 0;
   /** Increments on every new swing so an enemy is only hit once per swing. */
   attackId = 0;
+  /** Seconds the attack button has been held for a charged dash attack (0 when not charging). */
+  chargeTimer = 0;
+  /** Seconds elapsed in the current charged dash attack (0 when not charged-dashing). */
+  chargedDashTime = 0;
   /** Seconds elapsed in the current dash (0 when not dashing). */
   dashTime = 0;
   /** Seconds until the next dash is allowed (0 = ready). */
   dashCooldown = 0;
   /** Fading copies of the hero left behind while dashing, oldest first. */
   afterimages: Afterimage[] = [];
+  /** Fading damage-corridor wakes left by charged dashes, oldest first. */
+  chargedDashWakes: ChargedDashWake[] = [];
   /** Set for one step when the player fell out of the world; main loop snaps the camera. */
   justRespawned = false;
   /** Remaining HP (0 triggers a respawn). */
@@ -112,11 +137,17 @@ export class Player {
   private comboResetTimer = 0;
   private attackRestartDelay = 0;
   private lungeTimer = 0;
+  private charging = false;
+  private chargedDashing = false;
+  private chargedDashDir: 1 | -1 = 1;
+  private currentChargedWake: ChargedDashWake | null = null;
   private dashing = false;
   private dashDir: 1 | -1 = 1;
   private dashBuffer = 0;
   private airDashUsed = false;
   private afterimageTimer = 0;
+  // Seconds accumulated toward the next passive health/mana regeneration tick.
+  private regenTimer = 0;
   // Brief window after pressing Down on a one-way platform where it won't catch us.
   private dropTimer = 0;
   // Last place we stood on solid ground — respawn point after falling into a pit.
@@ -131,11 +162,31 @@ export class Player {
   }
 
   get isAttacking(): boolean {
-    return this.attacking;
+    return this.attacking || this.chargedDashing;
   }
 
   get isDashing(): boolean {
     return this.dashing;
+  }
+
+  /** True while the attack button is being held to build up a charged dash. */
+  get isCharging(): boolean {
+    return this.charging;
+  }
+
+  /** Charge progress from 0 to 1. */
+  get chargeRatio(): number {
+    return Math.min(1, this.chargeTimer / CHARGE_ATTACK.chargeTime);
+  }
+
+  /** True once the charge is full and the charged dash is about to fire. */
+  get isChargeReady(): boolean {
+    return this.charging && this.chargeTimer >= CHARGE_ATTACK.chargeTime;
+  }
+
+  /** True while the charged dash attack is travelling forward. */
+  get isChargedDashing(): boolean {
+    return this.chargedDashing;
   }
 
   /** Timing and reach for the combo hit currently being played. */
@@ -148,13 +199,22 @@ export class Player {
     return ATTACK.combo.length;
   }
 
-  /** Damage dealt by the current combo hit, floored to a whole number. */
+  /** Damage dealt by the current attack, floored to a whole number. */
   get attackDamage(): number {
+    if (this.chargedDashing) {
+      return Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier);
+    }
     return Math.floor(ATTACK.damage * this.attackDef.damageMultiplier);
   }
 
-  /** True only while the blade can hit things (the middle of the swing). */
+  /** True only while the blade can hit things (the middle of a swing or charged dash). */
   get isAttackActive(): boolean {
+    if (this.chargedDashing) {
+      return (
+        this.chargedDashTime >= CHARGE_ATTACK.activeStart &&
+        this.chargedDashTime < CHARGE_ATTACK.activeEnd
+      );
+    }
     const { activeStart, activeEnd } = this.attackDef;
     return this.attacking && this.attackTime >= activeStart && this.attackTime < activeEnd;
   }
@@ -172,7 +232,9 @@ export class Player {
   /** World-space hitbox while the blade is active, otherwise null. */
   get attackHitbox(): Rect | null {
     if (!this.isAttackActive) return null;
-    const { near, far, top, bottom } = this.attackDef.hitbox;
+    const { near, far, top, bottom } = this.chargedDashing
+      ? CHARGE_ATTACK.hitbox
+      : this.attackDef.hitbox;
     return {
       x: this.facing === 1 ? this.x + near : this.x - far,
       y: this.y - top,
@@ -192,9 +254,13 @@ export class Player {
     this.animTime = 0;
     this.attackTime = 0;
     this.comboStep = 0;
+    this.chargeTimer = 0;
+    this.chargedDashTime = 0;
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.afterimages = [];
+    this.chargedDashWakes = [];
+    this.currentChargedWake = null;
     this.justRespawned = false;
     this.health = this.maxHealth;
     this.mana = this.maxMana;
@@ -209,11 +275,15 @@ export class Player {
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
     this.lungeTimer = 0;
+    this.charging = false;
+    this.chargedDashing = false;
+    this.chargedDashDir = 1;
     this.dashing = false;
     this.dashDir = 1;
     this.dashBuffer = 0;
     this.airDashUsed = false;
     this.afterimageTimer = 0;
+    this.regenTimer = 0;
     this.dropTimer = 0;
     this.safeX = x;
     this.safeY = y;
@@ -256,6 +326,11 @@ export class Player {
     return gained;
   }
 
+  /** Restore mana from a landed hit, capped at the current maximum. */
+  restoreMana(amount: number): void {
+    this.mana = Math.min(this.maxMana, this.mana + amount);
+  }
+
   /**
    * Lose `amount` health from a hit coming from `fromX`, knocking back and
    * interrupting any swing/dash. Returns the HP actually lost (0 if ignored)
@@ -281,6 +356,11 @@ export class Player {
     this.attackBuffer = 0;
     this.attackRestartDelay = 0;
     this.lungeTimer = 0;
+    this.charging = false;
+    this.chargeTimer = 0;
+    this.chargedDashing = false;
+    this.chargedDashTime = 0;
+    this.finishChargedWake();
     this.dashing = false;
     this.dashTime = 0;
     this.dashBuffer = 0;
@@ -298,23 +378,68 @@ export class Player {
     this.lungeTimer = Math.max(0, this.lungeTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+
+    // ---- passive regeneration: +1 HP and +1 mana every 0.5 s --------------------
+    this.regenTimer += dt;
+    while (this.regenTimer >= PLAYER_VITALS.regenInterval) {
+      this.regenTimer -= PLAYER_VITALS.regenInterval;
+      if (this.health > 0) {
+        this.health = Math.min(this.maxHealth, this.health + PLAYER_VITALS.regenHealth);
+      }
+      this.mana = Math.min(this.maxMana, this.mana + PLAYER_VITALS.regenMana);
+    }
     for (const ghost of this.afterimages) ghost.age += dt;
     while (this.afterimages.length > 0 && this.afterimages[0].age >= this.afterimages[0].life) {
       this.afterimages.shift();
+    }
+    for (const wake of this.chargedDashWakes) wake.age += dt;
+    while (this.chargedDashWakes.length > 0) {
+      const oldest = this.chargedDashWakes[0];
+      if (oldest.endedAge === null || oldest.age < oldest.endedAge + oldest.life) break;
+      this.chargedDashWakes.shift();
     }
 
     // ---- facing + dash + sword attack -------------------------------------------
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     // Turn before starting a swing/dash so a same-step press goes the way you pressed.
     // Swings and dashes lock facing until they finish.
-    if (dir !== 0 && !this.attacking && !this.dashing && controllable) this.facing = dir > 0 ? 1 : -1;
+    if (dir !== 0 && !this.attacking && !this.dashing && !this.chargedDashing && controllable) {
+      this.facing = dir > 0 ? 1 : -1;
+    }
+
+    // ---- held attack charge ----------------------------------------------------
+    // Pressing attack still starts the normal combo right away; keeping the
+    // button held builds charge (if enough mana is available), and once full the
+    // charged dash (aimed by the held direction / facing) fires automatically
+    // while still held, spending CHARGE_ATTACK.manaCost.
+    if (input.attackPressed && controllable && this.mana >= CHARGE_ATTACK.manaCost) {
+      this.charging = true;
+      this.chargeTimer = 0;
+    }
+    if (this.charging) {
+      if (!controllable || !input.attackHeld) {
+        this.cancelCharge();
+      } else {
+        this.chargeTimer = Math.min(CHARGE_ATTACK.chargeTime, this.chargeTimer + dt);
+        if (this.chargeTimer >= CHARGE_ATTACK.chargeTime && !this.dashing) {
+          if (this.mana >= CHARGE_ATTACK.manaCost) {
+            this.mana -= CHARGE_ATTACK.manaCost;
+            this.startChargedDash(dir);
+          } else {
+            this.cancelCharge();
+          }
+        }
+      }
+    }
 
     // A press during a swing is remembered until the swing finishes (plus any
     // post-finisher pause and the usual buffer) and chains into the next hit.
     // A press after a swing has a short grace period to continue the combo.
     if (input.attackPressed && controllable) {
       let wait = 0;
-      if (this.attacking) {
+      if (this.chargedDashing) {
+        wait = Math.max(0, CHARGE_ATTACK.dashDuration - this.chargedDashTime);
+      } else if (this.attacking) {
         wait = Math.max(0, this.attackDef.duration - this.attackTime);
         if (this.comboStep === this.comboLength - 1) wait += ATTACK.restartDelay;
       } else if (this.attackRestartDelay > 0) {
@@ -366,6 +491,9 @@ export class Player {
     if (this.dashing) {
       this.dashTime += dt;
       if (this.dashTime >= DASH.duration) this.endDash();
+    } else if (this.chargedDashing) {
+      this.chargedDashTime += dt;
+      if (this.chargedDashTime >= CHARGE_ATTACK.dashDuration) this.endChargedDash();
     } else if (
       this.dashBuffer > 0 &&
       this.dashCooldown <= 0 &&
@@ -378,6 +506,7 @@ export class Player {
       this.attackBuffer > 0 &&
       !this.attacking &&
       !this.dashing &&
+      !this.chargedDashing &&
       this.attackRestartDelay <= 0
     ) {
       const nextStep = this.comboResetTimer > 0 ? (this.comboStep + 1) % this.comboLength : 0;
@@ -387,6 +516,8 @@ export class Player {
     // ---- horizontal movement -------------------------------------------------
     if (this.dashing) {
       this.vx = this.dashDir * DASH.speed;
+    } else if (this.chargedDashing) {
+      this.vx = this.chargedDashDir * CHARGE_ATTACK.dashSpeed;
     } else if (!controllable) {
       // Knocked back: let the knockback slide without steering input.
       this.vx = approach(this.vx, 0, PHYSICS.airDecel * dt);
@@ -418,6 +549,7 @@ export class Player {
       input.downPressed &&
       this.onGround &&
       !this.dashing &&
+      !this.chargedDashing &&
       controllable &&
       isOnOneWay(level, this.x, this.y, this.halfW)
     ) {
@@ -429,9 +561,9 @@ export class Player {
     }
 
     // No jumping out of a dash; a press near the end is buffered and fires on the next step.
-    if (this.buffer > 0 && this.coyote > 0 && !this.dashing && controllable) {
-      // Jumping cancels any sword swing in progress, dropping the combo.
-      if (this.attacking) this.cancelAttack();
+    if (this.buffer > 0 && this.coyote > 0 && !this.dashing && !this.chargedDashing && controllable) {
+      // Jumping cancels any sword swing/charge in progress, dropping the combo.
+      if (this.attacking || this.charging) this.cancelAttack();
       this.vy = -PHYSICS.jumpSpeed;
       this.buffer = 0;
       this.coyote = 0;
@@ -447,13 +579,30 @@ export class Player {
     if (this.vy >= 0) this.jumping = false;
 
     // ---- gravity + collision ---------------------------------------------------
-    if (this.dashing) {
+    if (this.dashing || this.chargedDashing) {
       // Dashes are flat and gravity-free: a pure horizontal burst.
       this.vy = 0;
       this.moveX(this.vx * dt, level);
       this.moveY(0, level); // keeps onGround honest when dashing off a ledge
-      if (this.vx === 0) this.endDash(); // hitting a wall ends the dash early
-      this.dropAfterimage(dt);
+      // Grow the charged dash's damage corridor up to the hero's latest position.
+      if (this.chargedDashing && this.currentChargedWake) {
+        this.currentChargedWake.endX = this.x;
+      }
+      // Hitting a wall ends the burst early.
+      if (this.vx === 0) {
+        if (this.dashing) this.endDash();
+        else this.endChargedDash();
+      }
+      if (this.dashing) {
+        this.dropAfterimage(dt, this.dashTime, DASH.afterimageInterval, DASH.afterimageLife);
+      } else {
+        this.dropAfterimage(
+          dt,
+          this.chargedDashTime,
+          CHARGE_ATTACK.afterimageInterval,
+          CHARGE_ATTACK.afterimageLife,
+        );
+      }
     } else {
       this.vy = Math.min(this.vy + PHYSICS.gravity * dt, PHYSICS.maxFallSpeed);
       this.moveX(this.vx * dt, level);
@@ -480,7 +629,7 @@ export class Player {
     }
 
     // ---- animation state -------------------------------------------------------
-    if (this.dashing) this.state = "dash";
+    if (this.dashing || this.chargedDashing) this.state = "dash";
     else if (this.attacking) this.state = "attack";
     else if (!this.onGround) this.state = this.vy < 0 ? "jump" : "fall";
     else if (Math.abs(this.vx) > 8) this.state = "run";
@@ -499,7 +648,7 @@ export class Player {
     this.lungeTimer = this.attackDef.lungeTime;
   }
 
-  /** Drop any sword swing/combo in progress (used by jump and dash cancels). */
+  /** Drop any sword swing/combo and charge in progress (used by jump and dash cancels). */
   private cancelAttack(): void {
     this.attacking = false;
     this.attackTime = 0;
@@ -508,12 +657,63 @@ export class Player {
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
     this.lungeTimer = 0;
+    this.cancelCharge();
+  }
+
+  private cancelCharge(): void {
+    this.charging = false;
+    this.chargeTimer = 0;
+  }
+
+  /** Fire a full charge as a forward dash strike aimed toward `dir` / facing. */
+  private startChargedDash(dir: number): void {
+    // The charged dash replaces any normal swing/combo in progress.
+    this.cancelAttack();
+    this.chargedDashing = true;
+    this.chargedDashTime = 0;
+    this.attackId += 1;
+    if (dir !== 0) this.facing = dir > 0 ? 1 : -1;
+    this.chargedDashDir = this.facing;
+    this.vy = 0;
+    this.jumping = false;
+    this.afterimageTimer = 0; // drop the first ghost on this very step
+    const wake: ChargedDashWake = {
+      startX: this.x,
+      endX: this.x,
+      y: this.y,
+      facing: this.facing,
+      age: 0,
+      endedAge: null,
+      life: CHARGE_ATTACK.wakeLife,
+    };
+    this.chargedDashWakes.push(wake);
+    this.currentChargedWake = wake;
+  }
+
+  /** Stop extending the active wake so it begins fading where the dash ended. */
+  private finishChargedWake(): void {
+    if (!this.currentChargedWake) return;
+    if (this.currentChargedWake.endedAge === null) {
+      this.currentChargedWake.endedAge = this.currentChargedWake.age;
+    }
+    this.currentChargedWake = null;
+  }
+
+  private endChargedDash(): void {
+    this.chargedDashing = false;
+    this.chargedDashTime = 0;
+    this.finishChargedWake();
+    // Like the normal dash, bleed the burst down into a run instead of stopping dead.
+    if (this.vx !== 0) this.vx = this.chargedDashDir * PHYSICS.runSpeed;
   }
 
   /** Begin a dash toward `dir` if nonzero, otherwise where we already face. */
   private startDash(dir: number): void {
-    // A dash cancels any sword swing in progress, dropping the combo.
+    // A dash cancels any sword swing/charge in progress, dropping the combo.
     this.cancelAttack();
+    this.chargedDashing = false;
+    this.chargedDashTime = 0;
+    this.finishChargedWake();
     this.dashing = true;
     this.dashTime = 0;
     this.dashBuffer = 0;
@@ -535,17 +735,17 @@ export class Player {
     if (this.vx !== 0) this.vx = this.dashDir * PHYSICS.runSpeed;
   }
 
-  private dropAfterimage(dt: number): void {
+  private dropAfterimage(dt: number, time: number, interval: number, life: number): void {
     this.afterimageTimer -= dt;
     if (this.afterimageTimer > 0) return;
-    this.afterimageTimer += DASH.afterimageInterval;
+    this.afterimageTimer += interval;
     this.afterimages.push({
       x: this.x,
       y: this.y,
       facing: this.facing,
-      time: this.dashTime,
+      time,
       age: 0,
-      life: DASH.afterimageLife,
+      life,
     });
   }
 

@@ -1,4 +1,4 @@
-import { ATTACK, LEVEL_UP, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
+import { ATTACK, CHARGE_ATTACK, LEVEL_UP, PLAYER_SIZE, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
 import type { Player } from "./player";
 import type { Mushroom } from "./enemy";
@@ -278,6 +278,19 @@ const SLASHES: readonly SlashStyle[] = [
   },
 ];
 
+// Charged dash slash: a huge gold crescent that covers the whole dash hitbox.
+const CHARGED_SLASH: SlashStyle = {
+  originX: 2,
+  originY: -12,
+  innerRadius: 9,
+  outerRadius: 29,
+  startAngle: -104 * DEG,
+  endAngle: 94 * DEG,
+  trail: 146 * DEG,
+  maxThickness: 0.9,
+  colors: [COLORS.white, COLORS.cream, COLORS.gold, COLORS.ember],
+};
+
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
@@ -288,15 +301,196 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
 }
 
 /**
+ * Draws orbiting sparks around the hero that pull inward as the attack charge
+ * builds. Call inside the camera-translated context, after drawing the hero.
+ */
+export function drawCharge(ctx: CanvasRenderingContext2D, player: Player): void {
+  if (!player.isCharging) return;
+  const ratio = player.chargeRatio;
+  const cx = Math.round(player.x);
+  const bodyY = Math.round(player.y) - PLAYER_SIZE.h / 2;
+
+  // Sparks orbit the body and pull inward as the charge fills.
+  const sparkCount = 3 + Math.floor(ratio * 4);
+  const spin = player.animTime * (5 + ratio * 5);
+  const radius = 13 - ratio * 3;
+  for (let i = 0; i < sparkCount; i++) {
+    const angle = spin + (i / sparkCount) * Math.PI * 2;
+    const sx = Math.round(cx + Math.cos(angle) * radius);
+    const sy = Math.round(bodyY + Math.sin(angle) * radius * 0.9);
+    ctx.fillStyle = i % 3 === 0 ? COLORS.cream : i % 3 === 1 ? COLORS.gold : COLORS.ice;
+    ctx.fillRect(sx, sy, 1, 1);
+  }
+}
+
+/**
+ * Draws the lingering gold damage corridor left by a charged dash as a
+ * forward-curving crescent rather than a box. Its profile is the charged sword
+ * swipe's own arc (same shoulder origin, radii and angle range), swept along
+ * the whole dash path: the end cap is the exact swipe curve at the hero's
+ * final position and every row curls forward the same way. Call inside the
+ * camera-translated context, before drawing enemies and the hero.
+ */
+export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): void {
+  for (const wake of player.chargedDashWakes) {
+    const t =
+      wake.endedAge === null ? 0 : clamp01((wake.age - wake.endedAge) / wake.life);
+    if (t >= 1) continue;
+    const fade = 1 - t;
+    const dir = wake.facing;
+    const heroFeetY = Math.round(wake.y);
+    const top = heroFeetY - CHARGE_ATTACK.hitbox.top;
+    const bottom = heroFeetY - CHARGE_ATTACK.hitbox.bottom - 1;
+    const height = bottom - top + 1;
+    const scroll = wake.age * 190 * dir;
+
+    // Sample the charged slash crescent itself row by row in hero-local pixels
+    // (fx relative to center, fy relative to feet), using CHARGED_SLASH's exact
+    // polar test so the corridor's curve matches the sword swipe pixel for pixel.
+    const localRows: ({ min: number; max: number } | null)[] = [];
+    let localMin = Infinity;
+    let localMax = -Infinity;
+    const slashFxMin = Math.floor(CHARGED_SLASH.originX - CHARGED_SLASH.outerRadius);
+    const slashFxMax = Math.ceil(CHARGED_SLASH.originX + CHARGED_SLASH.outerRadius);
+    for (let y = top; y <= bottom; y++) {
+      const fy = y - heroFeetY;
+      let min = Infinity;
+      let max = -Infinity;
+      for (let fx = slashFxMin; fx <= slashFxMax; fx++) {
+        const dx = fx - CHARGED_SLASH.originX;
+        const dy = fy - CHARGED_SLASH.originY;
+        const r2 = dx * dx + dy * dy;
+        if (r2 < CHARGED_SLASH.innerRadius ** 2 || r2 > CHARGED_SLASH.outerRadius ** 2) continue;
+        const angle = Math.atan2(dy, dx);
+        if (angle < CHARGED_SLASH.startAngle || angle > CHARGED_SLASH.endAngle) continue;
+        if (fx < min) min = fx;
+        if (fx > max) max = fx;
+      }
+      if (min <= max) {
+        localRows.push({ min, max });
+        localMin = Math.min(localMin, min);
+        localMax = Math.max(localMax, max);
+      } else {
+        localRows.push(null);
+      }
+    }
+    if (!Number.isFinite(localMin)) continue;
+
+    // Sweep that crescent along the dash path: the tail edge uses the crescent
+    // at the dash start, the front edge uses it at the dash end.
+    const rowBounds = (y: number): { left: number; right: number } | null => {
+      const row = localRows[y - top];
+      if (!row) return null;
+      const left = dir === 1 ? wake.startX + row.min : wake.endX - row.max;
+      const right = dir === 1 ? wake.endX + row.max : wake.startX - row.min;
+      return { left: Math.round(left), right: Math.round(right) };
+    };
+
+    // Bounding x range for slices and streaks.
+    const worldLeft = dir === 1 ? wake.startX + localMin : wake.endX - localMax;
+    const worldRight = dir === 1 ? wake.endX + localMax : wake.startX - localMin;
+    const minX = Math.floor(worldLeft) - 1;
+    const maxX = Math.ceil(worldRight) + 1;
+    ctx.save();
+
+    // Sparse dithered energy field filling the curved corridor.
+    for (let y = top; y <= bottom; y++) {
+      const bounds = rowBounds(y);
+      if (!bounds) continue;
+      const row = y - top;
+      const edge = Math.min(row, height - 1 - row);
+      const density = Math.min(0.34, 0.13 + (edge < 2 ? 0.14 : 0) + (row % 8 < 2 ? 0.07 : 0));
+      for (let x = bounds.left; x <= bounds.right; x++) {
+        const threshold = (BAYER4[y & 3][x & 3] + 0.5) / 16;
+        if (density * fade <= threshold) continue;
+        ctx.fillStyle =
+          edge < 2 ? COLORS.gold : (x + y) & 1 ? COLORS.sand : COLORS.ember;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // Translucent horizontal speed lines racing along the dash direction,
+    // clipped to the curved silhouette on every lane.
+    ctx.globalAlpha = fade * 0.55;
+    const laneCount = 7;
+    for (let i = 0; i < laneCount; i++) {
+      const laneY = top + 3 + Math.round((i * (height - 6)) / (laneCount - 1));
+      const bounds = rowBounds(laneY);
+      if (!bounds) continue;
+      const startSeg = Math.floor((bounds.left - scroll) / 28) - 1;
+      const endSeg = Math.ceil((bounds.right - scroll) / 28) + 1;
+      for (let seg = startSeg; seg <= endSeg; seg++) {
+        const h = hash(seg * 31 + i * 7, i * 13 + 5);
+        const len = 9 + Math.floor(h * 16);
+        const jitter = Math.floor(hash(seg * 17 + i, 3) * 16);
+        const sx = Math.round(seg * 28 + scroll + jitter);
+        const x0 = Math.max(bounds.left, sx);
+        const x1 = Math.min(bounds.right, sx + len - 1);
+        if (x0 > x1) continue;
+        ctx.fillStyle = i % 3 === 0 ? COLORS.white : i % 3 === 1 ? COLORS.cream : COLORS.gold;
+        ctx.fillRect(x0, laneY, x1 - x0 + 1, 1);
+      }
+    }
+
+    // Dotted vertical slices every few pixels: every section of the path is hit.
+    const sliceSpacing = 12;
+    let sliceX =
+      minX + ((((wake.age * 110 * dir) % sliceSpacing) + sliceSpacing) % sliceSpacing);
+    ctx.globalAlpha = fade * 0.4;
+    for (; sliceX <= maxX - 1; sliceX += sliceSpacing) {
+      const x = Math.round(sliceX);
+      for (let y = top + 2; y <= bottom - 2; y += 3) {
+        const bounds = rowBounds(y);
+        if (!bounds || x < bounds.left + 1 || x > bounds.right - 1) continue;
+        ctx.fillStyle = (x + (y - top)) % 2 === 0 ? COLORS.white : COLORS.cream;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // Soft dashed rails along the curved top and bottom tips.
+    ctx.globalAlpha = fade * 0.65;
+    for (const railY of [top, bottom]) {
+      const bounds = rowBounds(railY);
+      if (!bounds) continue;
+      for (let x = bounds.left; x <= bounds.right; x++) {
+        const p = (((x - scroll * 1.2) % 14) + 14) % 14;
+        if (p >= 9) continue;
+        ctx.fillStyle = p < 3 ? COLORS.white : COLORS.gold;
+        ctx.fillRect(x, railY, 1, 1);
+      }
+    }
+
+    // Soft curved front edge that bows forward to the hero's position.
+    ctx.globalAlpha = fade * (wake.endedAge === null ? 0.6 : 0.45);
+    for (let y = top; y <= bottom; y++) {
+      const bounds = rowBounds(y);
+      if (!bounds) continue;
+      const frontX = dir === 1 ? bounds.right : bounds.left;
+      const innerX = frontX - dir;
+      if (Math.floor(y + wake.age * 70) % 7 === 0) continue;
+      ctx.fillStyle = y % 2 === 0 ? COLORS.white : y % 4 === 0 ? COLORS.cream : COLORS.gold;
+      ctx.fillRect(frontX, y, 1, 1);
+      if (y % 3 === 0) {
+        ctx.fillStyle = COLORS.gold;
+        ctx.fillRect(innerX, y, 1, 1);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/**
  * Draws the pixel-art slash trail in front of the player while the sword hitbox
  * is live. Call inside the camera-translated context, after drawing the hero.
  */
 export function drawSlash(ctx: CanvasRenderingContext2D, player: Player): void {
   if (!player.isAttackActive) return;
 
-  const step = ATTACK.combo[player.comboStep] ?? ATTACK.combo[0];
-  const style = SLASHES[player.comboStep] ?? SLASHES[0];
-  const u = clamp01((player.attackTime - step.activeStart) / (step.activeEnd - step.activeStart));
+  const charged = player.isChargedDashing;
+  const step = charged ? CHARGE_ATTACK : (ATTACK.combo[player.comboStep] ?? ATTACK.combo[0]);
+  const style = charged ? CHARGED_SLASH : (SLASHES[player.comboStep] ?? SLASHES[0]);
+  const attackTime = charged ? player.chargedDashTime : player.attackTime;
+  const u = clamp01((attackTime - step.activeStart) / (step.activeEnd - step.activeStart));
 
   // The bright leading edge sweeps quickly from start to end; a fading crescent
   // trails behind it in the opposite direction.
@@ -905,7 +1099,10 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
     { label: "EXP", value: `${exp}/${maxExp}`, color: COLORS.gold },
     {
       label: "SWORD DAMAGE",
-      value: ATTACK.combo.map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`).join("/"),
+      value: [
+        ...ATTACK.combo.map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`),
+        `${Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier)}`,
+      ].join("/"),
       color: COLORS.cream,
     },
     { label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice },

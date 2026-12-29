@@ -31,6 +31,7 @@ export const PHYSICS = {
 // carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
   damage: 10, // base HP removed per connected sword hit (before per-hit multiplier)
+  manaOnHit: 5, // mana restored each time a sword hit damages an enemy
   combo: [
     {
       damageMultiplier: 1,
@@ -81,6 +82,27 @@ export const ATTACK = {
   restartDelay: 0.25, // s pause after hit 3 finishes before a new combo can start
 } as const;
 
+// Charged dash attack: hold the attack button until the charge is full and the
+// gravity-free dash strike fires automatically for 300% base sword damage.
+export const CHARGE_ATTACK = {
+  chargeTime: 0.6, // s the attack button must be held before the dash fires
+  manaCost: 25, // mana spent when the charged dash fires; needs this much to start charging
+  damageMultiplier: 3, // 300% of ATTACK.damage, floored to a whole number
+  dashDuration: 0.18, // s of forward travel once the dash fires
+  dashSpeed: 420, // px/s while charged-dashing -> ~76 px total (~4.7 tiles)
+  activeStart: 0.01, // s from dash start when the blade starts hitting
+  activeEnd: 0.17, // s from dash start when the blade stops hitting
+  hitbox: {
+    near: 0, // px in front of the player's center
+    far: 34, // px in front of the player's center (wider than the finisher)
+    top: 32, // px above the feet
+    bottom: 0, // px above the feet
+  },
+  afterimageInterval: 0.03, // s between afterimages along the charged dash
+  afterimageLife: 0.22, // s each charged-dash afterimage takes to fade out
+  wakeLife: 0.38, // s the glowing damage corridor lingers after the dash ends
+} as const;
+
 // Dash tuning (Left Shift). A short, gravity-free horizontal burst in the held
 // direction (or facing). Usable once per airtime.
 export const DASH = {
@@ -102,6 +124,9 @@ export const PLAYER_VITALS = {
   knockbackX: 130, // px/s away from the enemy
   knockbackY: -170, // px/s upward pop
   flashTime: 0.12, // s the hero flashes red when hurt
+  regenInterval: 0.5, // s between passive health/mana regeneration ticks
+  regenHealth: 1, // HP restored per tick (up to max HP)
+  regenMana: 1, // mana restored per tick (up to max mana)
 } as const;
 
 // Growth curves: each stat starts at `base` on level 1 and multiplies by

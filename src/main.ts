@@ -1,4 +1,5 @@
 import {
+  ATTACK,
   COLORS,
   FIXED_DT,
   LEVEL_UP,
@@ -19,6 +20,8 @@ import {
   makeSky,
   drawBackground,
   drawTiles,
+  drawChargedWake,
+  drawCharge,
   drawSlash,
   drawDashTrail,
   drawEnemies,
@@ -198,6 +201,7 @@ async function start(): Promise<void> {
     ctx.save();
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
+    drawChargedWake(ctx, player);
     drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies);
     drawExpOrbs(ctx, orbs);
 
@@ -205,7 +209,13 @@ async function start(): Promise<void> {
     const dx = Math.round(player.x) - sheet.frameWidth / 2;
     const dy = Math.round(player.y) - sheet.frameHeight;
     const animTime =
-      player.state === "attack" ? player.attackTime : player.state === "dash" ? player.dashTime : player.animTime;
+      player.state === "attack"
+        ? player.attackTime
+        : player.state === "dash"
+          ? player.isChargedDashing
+            ? player.chargedDashTime
+            : player.dashTime
+          : player.animTime;
     // Sheets painted before the dash row existed fall back to the run frames.
     let anim: string = sheet.animations[player.state] ? player.state : "run";
     // Per-combo attack rows (attack1/attack2/attack3) are optional; otherwise
@@ -228,6 +238,7 @@ async function start(): Promise<void> {
     } else if (!blink) {
       drawAnimation(ctx, sheet, anim, animTime, dx, dy, player.facing === -1);
     }
+    drawCharge(ctx, player);
     drawSlash(ctx, player);
     drawLevelUpWorld(ctx, levelUps);
     drawDamageNumbers(ctx, damageNumbers);
@@ -310,6 +321,7 @@ async function start(): Promise<void> {
     const left = input.isDown("left");
     const right = input.isDown("right");
     const jumpHeld = input.isDown("jump");
+    const attackHeld = input.isDown("attack");
 
     let steps = 0;
     while (acc >= FIXED_DT && steps < 16) {
@@ -320,6 +332,7 @@ async function start(): Promise<void> {
         jumpPressed: jumpLatch,
         downPressed: downLatch,
         attackPressed: attackLatch,
+        attackHeld,
         dashPressed: dashLatch,
       };
       jumpLatch = false;
@@ -336,8 +349,9 @@ async function start(): Promise<void> {
           if (enemy.isDead) continue;
           if (!rectsOverlap(sword, enemy.hitbox)) continue;
           const dealt = enemy.takeHit(player.attackDamage, player.x, player.attackId);
-          // White popup = damage dealt by the player.
+          // White popup = damage dealt by the player; every landed hit restores mana.
           if (dealt > 0) {
+            player.restoreMana(ATTACK.manaOnHit);
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
             // Defeated enemies count toward the character's kill total and drop exp orbs.
             if (enemy.isDead) {
@@ -352,6 +366,9 @@ async function start(): Promise<void> {
       // live body pushes the player out so you can't walk through enemies.
       for (const enemy of enemies) {
         if (enemy.isDead) continue;
+        // The charged dash is a momentum strike: it passes through enemies
+        // without taking contact damage or getting shoved out of the dash.
+        if (player.isChargedDashing) continue;
         const enemyBox = enemy.hitbox;
         if (!rectsOverlap(player.hitbox, enemyBox)) continue;
         const dealt = player.takeDamage(MUSHROOM.contactDamage, enemy.x);
