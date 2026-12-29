@@ -1,0 +1,112 @@
+# Side-scroller prototype
+
+A playable 2D side-scrolling platformer skeleton built with **TypeScript + Canvas 2D** (Vite, no game framework).
+It exists to lock in the *feel*, the *art format*, and the *level format* first — before any custom sprite editor or AI generator is built on top.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # open the printed URL (default http://localhost:5173)
+```
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server with hot reload |
+| `npm run build` | Type-check (`tsc --noEmit`) and build to `dist/` |
+| `npm run preview` | Serve the production build |
+| `npm run sprites:placeholder` | Regenerate `public/sprites/player.png` + `player.json` from `scripts/make-placeholder-sprite.mjs` |
+
+**Controls:** `← →` / `A D` move · `Space` / `W` / `↑` / `Z` jump (hold for a higher jump) · `X` / `J` sword attack · `R` respawn at the start · `F2` toggle hitbox + camera-deadzone overlay.
+
+## What's already in
+
+- 320×180 internal resolution, integer-scaled to the window with nearest-neighbor filtering (crisp pixels at any size).
+- Fixed 120 Hz physics loop with an accumulator, independent of monitor refresh rate.
+- Platformer movement with the three classic "feel" tricks:
+  - **Coyote time** (0.10 s): you can still jump just after walking off a ledge.
+  - **Jump buffering** (0.12 s): a jump pressed just before landing fires on touchdown.
+  - **Variable jump height**: releasing jump while rising cuts the jump short.
+- Tile collision: solid tiles plus one-way platforms you can jump up through.
+- Deadzone camera with look-ahead in the facing direction, clamped to the level bounds.
+- A 6-screen test level with gaps, platform hops, stairs and a bottomless pit. Falling in a pit respawns you at the last solid ground you stood on.
+- Sword attack (`X` / `J`): a 0.30 s swing that works on the ground or in the air, locks facing while swinging, lets you keep moving forward, and buffers a press made during recovery into the next swing. The blade is dangerous during the middle 0.14 s (`player.attackHitbox`), with a pixel-art slash arc and a 4-frame windup → slash → follow-through → recovery animation. `F2` draws the live sword hitbox in gold.
+- Data-driven sprite animation: the game knows nothing about the hero except a PNG + JSON manifest.
+- Placeholder art generated in code: 32×24 hero (with room for the sword), 5 animations (idle, run, jump, fall, attack), dithered dusk sky, moon, clouds, parallax hills, textured tiles. The hero is defined in `scripts/make-placeholder-sprite.mjs`.
+
+## Project layout
+
+```
+palette.json                 the single source of truth for colors (game, tiles, sky, sprite generator)
+index.html                   page shell, hint line, canvas
+public/sprites/
+  player.png                 4x5 grid of 32x24 frames (generated placeholder — paint over it!)
+  player.json                animation manifest
+scripts/make-placeholder-sprite.mjs   draws the placeholder sheet and writes the PNG (no dependencies)
+src/
+  config.ts                  resolution, fixed timestep, ALL physics + attack tuning numbers
+  input.ts                   key bindings, held/pressed state
+  level.ts                   the level as ASCII art + tile queries
+  player.ts                  movement, jump rules, sword swing + hitbox, tile collision, respawn
+  camera.ts                  deadzone + look-ahead camera
+  sprites.ts                 sprite sheet loader + animation playback
+  render.ts                  sky, clouds, parallax hills, tiles, slash arc
+  main.ts                    game loop, wiring, debug overlay
+```
+
+## Replacing the hero with your own art
+
+Open `public/sprites/player.png` in **Pixelorama**, **LibreSprite**, **Aseprite** or any editor that keeps a transparent RGBA PNG. Paint over the placeholder frames and save. The dev server picks up the change on reload.
+
+**Art spec**
+
+| Property | Value |
+| --- | --- |
+| Frame size | 32 × 24 px |
+| Sheet layout | 4 columns × 5 rows (frame `(col, row)` is at `(col*32, row*24)`) |
+| Facing | drawn facing **right**; the game mirrors it for left |
+| Anchor | feet touch the bottom row of the frame (row 23), body centered around x = 16 |
+| Collision box | 10 × 20 px, bottom-center anchored to the frame (so 11 px of frame overhang left/right, 4 px above the hitbox top) |
+| Colors | any color already in `palette.json` (the tiles/sky/generator all draw from it) |
+
+**Animation manifest** (`public/sprites/player.json`):
+
+```json
+{
+  "image": "player.png",
+  "frameWidth": 32,
+  "frameHeight": 24,
+  "animations": {
+    "idle": { "row": 0, "frames": 2, "fps": 3,  "loop": true },
+    "run":  { "row": 1, "frames": 4, "fps": 12, "loop": true },
+    "jump": { "row": 2, "frames": 1, "fps": 1,  "loop": false },
+    "fall": { "row": 3, "frames": 1, "fps": 1,  "loop": false },
+    "attack": { "row": 4, "frames": 4, "fps": 14, "loop": false }
+  }
+}
+```
+
+Change `frames`, `fps`, `row` or `frameWidth`/`frameHeight` to match your sheet — no code changes needed. The state names `idle`, `run`, `jump`, `fall`, `attack` are what `player.ts` selects between. The attack row plays a windup, rising slash, follow-through and recovery; the game draws the slash arc separately in `render.ts` and uses `ATTACK.activeStart` / `ATTACK.activeEnd` for the hitbox, so keep those in sync with your attack frame timing.
+
+## Tuning and editing
+
+- **Feel:** every number (run speed, gravity, jump velocity, jump cut, coyote time, jump buffer, accelerations) is in `PHYSICS` in `src/config.ts`. Save → the browser hot-reloads.
+- **Sword:** `ATTACK` in `src/config.ts` holds swing duration, the active hitbox window, input buffer, and the hitbox extents (`near`/`far` in front of the player's center, `top`/`bottom` above the feet). The slash arc's pixel colors and geometry live in `render.ts` (`SLASH`).
+- **Level:** `SEGMENTS` in `src/level.ts` is ASCII art — each segment is 16 rows × 20 columns, laid side by side. `.` empty, `#` solid, `=` one-way platform, `P` spawn. Rows are validated on load with a clear error if a row is the wrong length.
+- **Palette:** `palette.json`. Renaming a color breaks references; changing a hex value re-colors everything (tiles and sky pick it up automatically; re-run `npm run sprites:placeholder` to recolor the placeholder hero, or just repaint your own sheet).
+- **Console:** `window.__game` exposes `{ player, camera, level }` for poking at values live. `player.attackHitbox` is the live world-space sword hitbox (or `null` outside the active window).
+
+## Where this is headed (the plan)
+
+1. **Now — prototype:** feel + formats locked. ✔
+2. **Game loop, part 2:** hazards/goal, a few enemies, sound effects (Web Audio), a second level, level transitions.
+3. **Juice:** dust particles on jump/land, squash-and-stretch on the sprite, hitstop, screen shake. These make a bigger difference than extra content.
+4. **Sprite workbench** (in the same Vite app, e.g. `/editor.html`):
+   - palette-locked canvas, symmetry mirror, onion skin, frame grid;
+   - **live preview of the current frame inside the real game scene** — the fastest way to develop taste;
+   - exports exactly `player.png` + `player.json`.
+5. **AI candidate generator** feeding the workbench: prompt → generate large (not at 32×24 — tiny outputs smear) → nearest-neighbor downsample → quantize to `palette.json` → auto-outline → show 8–16 variants in-game → you pick. Taste lives in the palette, constraints and curation, not in the prompt.
+
+Every art source (hand-drawn, workbench, AI) should produce the same three things: **a palette-locked sheet PNG + a JSON manifest + the frame grid convention** documented above.

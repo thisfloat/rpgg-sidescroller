@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Side-scroller prototype</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0e0f1a;
+        color: #8b9bb4;
+        font-family: ui-monospace, Consolas, "Courier New", monospace;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        overflow: hidden;
+      }
+      canvas {
+        image-rendering: crisp-edges;
+        image-rendering: pixelated;
+        background: #1a1c2c;
+        box-shadow: 0 0 0 2px #29366f;
+      }
+      #hint {
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        user-select: none;
+        text-align: center;
+      }
+      #status {
+        color: #ef7d57;
+        font-size: 13px;
+        margin: 0;
+        max-width: 720px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" width="320" height="180"></canvas>
+    <div id="hint">← → / A D move · Space / W / Z jump (hold = higher) · X / J sword · R respawn · F2 hitboxes</div>
+    <p id="status"></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

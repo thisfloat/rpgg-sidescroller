@@ -1,0 +1,46 @@
+import palette from "../palette.json";
+
+// Internal render resolution. The canvas is scaled up by an integer factor
+// with nearest-neighbor filtering so every pixel stays crisp.
+export const VIEW_W = 320;
+export const VIEW_H = 180;
+export const TILE = 16;
+
+// Physics runs at a fixed 120 Hz step regardless of monitor refresh rate.
+export const FIXED_DT = 1 / 120;
+export const MAX_FRAME_TIME = 0.25;
+
+// All movement tuning lives here — change a number, save, and the dev server reloads.
+export const PHYSICS = {
+  runSpeed: 110, // px/s
+  groundAccel: 1000, // px/s^2
+  groundDecel: 1300,
+  airAccel: 650,
+  airDecel: 250,
+  gravity: 900, // px/s^2
+  maxFallSpeed: 420, // px/s
+  jumpSpeed: 290, // initial upward velocity -> ~47px max jump (~3 tiles)
+  jumpCutSpeed: 120, // release jump early and upward speed is clamped to this
+  coyoteTime: 0.1, // s after leaving a ledge where a jump still works
+  jumpBufferTime: 0.12, // s before landing that a jump press is remembered
+} as const;
+
+// Sword attack tuning. The active window is when `player.attackHitbox` is live.
+export const ATTACK = {
+  duration: 0.3, // s, full swing including recovery
+  activeStart: 0.07, // s from swing start when the blade starts hitting
+  activeEnd: 0.21, // s from swing start when the blade stops hitting
+  bufferTime: 0.1, // s a press near the end of a swing is remembered
+  hitbox: {
+    near: 2, // px in front of the player's center
+    far: 26, // px in front of the player's center (sword reach)
+    top: 28, // px above the feet
+    bottom: 2, // px above the feet
+  },
+} as const;
+
+// Collision box of the player (the sprite itself is 32x24, anchored bottom-center).
+export const PLAYER_SIZE = { w: 10, h: 20 } as const;
+
+// Named colors shared with the sprite generator and manifest. Edit palette.json.
+export const COLORS = palette;
