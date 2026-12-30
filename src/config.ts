@@ -32,6 +32,7 @@ export const PHYSICS = {
 export const ATTACK = {
   damage: 10, // base HP removed per connected sword hit (before per-hit multiplier)
   manaOnHit: 5, // mana restored each time a sword hit damages an enemy
+  hitLagTime: 3 / 60, // s the simulation freezes when a swing connects (3 frames at 60 fps)
   combo: [
     {
       damageMultiplier: 1,

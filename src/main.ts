@@ -168,6 +168,7 @@ async function start(): Promise<void> {
   let acc = 0;
   let last = performance.now();
   let elapsed = 0;
+  let hitLagTime = 0;
 
   function cameraTarget() {
     return { x: player.x, y: player.y - PLAYER_SIZE.h / 2, facing: player.facing };
@@ -180,6 +181,7 @@ async function start(): Promise<void> {
     damageNumbers.length = 0;
     levelUps.length = 0;
     shakeTime = 0;
+    hitLagTime = 0;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
   restart();
@@ -325,6 +327,16 @@ async function start(): Promise<void> {
 
     let steps = 0;
     while (acc >= FIXED_DT && steps < 16) {
+      // Hit lag: freeze the simulation for a beat when a swing connects so the
+      // impact lands. Buffered edge inputs stay latched until play resumes.
+      if (hitLagTime > 0) {
+        hitLagTime -= FIXED_DT;
+        // Snap away float residue so e.g. 3/60 s is exactly 6 fixed steps, not 7.
+        if (hitLagTime < 1e-6) hitLagTime = 0;
+        acc -= FIXED_DT;
+        steps++;
+        continue;
+      }
       const stepInput = {
         left,
         right,
@@ -352,6 +364,7 @@ async function start(): Promise<void> {
           // White popup = damage dealt by the player; every landed hit restores mana.
           if (dealt > 0) {
             player.restoreMana(ATTACK.manaOnHit);
+            hitLagTime = ATTACK.hitLagTime;
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
             // Defeated enemies count toward the character's kill total and drop exp orbs.
             if (enemy.isDead) {
