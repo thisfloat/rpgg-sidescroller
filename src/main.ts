@@ -118,7 +118,7 @@ async function start(): Promise<void> {
     color: string,
     scale = 1,
   ): void => {
-    spawnFloatingText(x, y, `-${amount}`, color, scale);
+    spawnFloatingText(x, y, `${amount}`, color, scale);
   };
   const enemies: Mushroom[] = [];
   const orbs: ExpOrb[] = [];

@@ -1518,7 +1518,7 @@ export function drawAdminPanel(
 export interface DamageNumber {
   x: number;
   y: number;
-  /** Displayed text, e.g. "-50". */
+  /** Displayed text, e.g. "50". */
   text: string;
   color: string;
   age: number;
