@@ -373,6 +373,15 @@ export class Player {
     this.flying = false;
   }
 
+  /** Wipes all character progression back to a fresh level-1 hero. */
+  resetProgress(): void {
+    this.level = 1;
+    this.exp = 0;
+    this.kills = 0;
+    this.health = this.maxHealth;
+    this.mana = this.maxMana;
+  }
+
   /** Move to a new spot (warp portal) keeping current vitals and flight mode. */
   teleport(x: number, y: number): void {
     this.resetKinematics(x, y);

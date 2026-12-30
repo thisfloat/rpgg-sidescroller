@@ -372,24 +372,25 @@ async function start(): Promise<void> {
     };
   }
 
-  /** RESPAWN button / confirm / reset: revive at the last safe ground. */
+  /**
+   * RESPAWN button / confirm / reset after game over: start over from the
+   * first map as a fresh level-1 hero, losing all progression and session stats.
+   */
   function respawnFromGameOver(): void {
     if (!gameOver) return;
     gameOver = false;
     gameOverAge = 0;
     gameOverHover = false;
-    // Release any enemies still swept along by a charged dash before resetting.
-    for (const enemy of chargeCarried) {
-      enemy.releaseChargeCarry(MUSHROOM.chargedKnockbackMultiplier);
-    }
-    chargeCarried.length = 0;
-    player.respawn();
-    damageNumbers.length = 0;
-    levelUps.length = 0;
-    shakeTime = 0;
-    hitLagTime = 0;
+    // Back to the first map's spawn; enterLevel clears enemies, orbs, effects
+    // and resets the camera, while resetProgress wipes level/EXP/kills.
+    const first = LEVELS[0];
+    enterLevel(0, first.spawn.x, first.spawn.y);
+    player.resetProgress();
+    player.respawn(); // full vitals + mercy invulnerability at the spawn point
+    totalExpEarned = 0;
+    totalDamageDealt = 0;
+    elapsed = 0;
     acc = 0;
-    camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
 
   restart();
