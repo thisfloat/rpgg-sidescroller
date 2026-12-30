@@ -34,6 +34,7 @@ import {
   drawCoordOverlay,
   drawCharacterMenu,
   characterMenuTabRects,
+  characterMenuResetRect,
   clampCharacterMenuStatsScroll,
   CHARACTER_MENU_TABS,
   type CharacterMenuTab,
@@ -222,6 +223,7 @@ async function start(): Promise<void> {
   let showMenu = false;
   let menuTab: CharacterMenuTab = "character";
   let menuTabHover = -1;
+  let menuResetHover = false;
   let menuStatsScroll = 0;
   let showDevtools = false;
   // Session totals shown on the game over screen (kept across respawns).
@@ -440,6 +442,7 @@ async function start(): Promise<void> {
     gameOverHover = false;
     showMenu = false;
     menuTabHover = -1;
+    menuResetHover = false;
     showDevtools = false;
     mapDropdownOpen = false;
     jumpLatch = false;
@@ -459,14 +462,10 @@ async function start(): Promise<void> {
   }
 
   /**
-   * RESPAWN button / confirm / reset after game over: start over from the
-   * first map as a fresh level-1 hero, losing all progression and session stats.
+   * Start over from the first map as a fresh level-1 hero, losing all
+   * progression and session stats (used by game-over respawn and reset).
    */
-  function respawnFromGameOver(): void {
-    if (!gameOver) return;
-    gameOver = false;
-    gameOverAge = 0;
-    gameOverHover = false;
+  function resetRunProgress(): void {
     // Back to the first map's spawn; enterLevel clears enemies, orbs, effects
     // and resets the camera, while resetProgress wipes level/EXP/kills.
     const first = LEVELS[0];
@@ -478,7 +477,20 @@ async function start(): Promise<void> {
     elapsed = 0;
     acc = 0;
     saveTimer = 0;
+    menuStatsScroll = 0;
     saveNow();
+  }
+
+  /**
+   * RESPAWN button / confirm / reset after game over: start over from the
+   * first map as a fresh level-1 hero, losing all progression and session stats.
+   */
+  function respawnFromGameOver(): void {
+    if (!gameOver) return;
+    gameOver = false;
+    gameOverAge = 0;
+    gameOverHover = false;
+    resetRunProgress();
   }
 
   const savedGame = loadSavedGame();
@@ -637,7 +649,9 @@ async function start(): Promise<void> {
         open: mapDropdownOpen,
         highlightedIndex: mapDropdownHighlight,
       });
-    } else if (showMenu) drawCharacterMenu(ctx, player, menuTab, menuTabHover, menuStatsScroll);
+    } else if (showMenu) {
+      drawCharacterMenu(ctx, player, menuTab, menuTabHover, menuStatsScroll, menuResetHover);
+    }
 
     if (gameOver) drawGameOver(ctx, gameOverStats, gameOverAge, gameOverHover);
   }
@@ -685,6 +699,7 @@ async function start(): Promise<void> {
         showDevtools = false;
         menuTab = "character";
         menuTabHover = -1;
+        menuResetHover = false;
         menuStatsScroll = 0;
       }
       mapDropdownOpen = false;
@@ -788,7 +803,9 @@ async function start(): Promise<void> {
       // Pause-menu tabs: click a tab or cycle with left/right.
       const tabRects = characterMenuTabRects();
       menuTabHover = tabRects.findIndex((rect) => pointInRect(mouse.x, mouse.y, rect));
-      canvas.style.cursor = menuTabHover >= 0 ? "pointer" : "default";
+      menuResetHover =
+        menuTab === "about" && pointInRect(mouse.x, mouse.y, characterMenuResetRect());
+      canvas.style.cursor = menuTabHover >= 0 || menuResetHover ? "pointer" : "default";
       const tabCount = CHARACTER_MENU_TABS.length;
       const tabIndex = Math.max(
         0,
@@ -813,9 +830,14 @@ async function start(): Promise<void> {
         if (wheel !== 0) {
           menuStatsScroll = clampCharacterMenuStatsScroll(menuStatsScroll + Math.sign(wheel));
         }
+      } else if (menuTab === "about") {
+        if ((clicked && menuResetHover) || input.wasPressed("confirm")) {
+          resetRunProgress();
+        }
       }
     } else {
       menuTabHover = -1;
+      menuResetHover = false;
       canvas.style.cursor = "default";
     }
 

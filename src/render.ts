@@ -1643,6 +1643,38 @@ export function characterMenuTabRects(): Rect[] {
   }));
 }
 
+const CHARACTER_MENU_RESET_BUTTON = {
+  w: 104,
+  h: 20,
+  gap: 8,
+} as const;
+
+/** About-tab layout: credit text height and the reset button below it. */
+function characterMenuAboutLayout(): { creditTop: number; reset: Rect } {
+  const { w, h } = CHARACTER_MENU_PANEL;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+  const contentTopY = y + CHARACTER_MENU_PANEL.contentTop;
+  const footerLineY = y + h - CHARACTER_MENU_PANEL.footerInset;
+  const creditH = 5 + 6 + 5 * 2;
+  const totalH = creditH + CHARACTER_MENU_RESET_BUTTON.gap + CHARACTER_MENU_RESET_BUTTON.h;
+  const creditTop = contentTopY + Math.round((footerLineY - contentTopY - totalH) / 2);
+  return {
+    creditTop,
+    reset: {
+      x: x + Math.round((w - CHARACTER_MENU_RESET_BUTTON.w) / 2),
+      y: creditTop + creditH + CHARACTER_MENU_RESET_BUTTON.gap,
+      w: CHARACTER_MENU_RESET_BUTTON.w,
+      h: CHARACTER_MENU_RESET_BUTTON.h,
+    },
+  };
+}
+
+/** Screen-space rectangle of the About tab's reset-character button. */
+export function characterMenuResetRect(): Rect {
+  return characterMenuAboutLayout().reset;
+}
+
 /** Draws the Tab pause menu over a dimmed game view. */
 export function drawCharacterMenu(
   ctx: CanvasRenderingContext2D,
@@ -1650,6 +1682,7 @@ export function drawCharacterMenu(
   activeTab: CharacterMenuTab = "character",
   hoveredTab = -1,
   statsScroll = 0,
+  resetHovered = false,
 ): void {
   // Dim the paused game behind the menu.
   ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
@@ -1806,12 +1839,12 @@ export function drawCharacterMenu(
       drawPixelText(ctx, label, contentX + iconW + iconGap, btnY + Math.round((btnH - 5) / 2), COLORS.white);
     });
   } else {
-    // About tab: creator credit, centered.
+    // About tab: creator credit centered above a reset-character button.
     const madeBy = "MADE BY";
     const author = "THISFLOAT";
     const authorScale = 2;
-    const creditH = 5 + 6 + 5 * authorScale;
-    const madeByY = contentTopY + Math.round((footerLineY - contentTopY - creditH) / 2);
+    const about = characterMenuAboutLayout();
+    const madeByY = about.creditTop;
     const authorY = madeByY + 5 + 6;
     const madeByX = x + Math.round((w - pixelTextWidth(madeBy)) / 2);
     const madeByRight = madeByX + pixelTextWidth(madeBy);
@@ -1828,12 +1861,39 @@ export function drawCharacterMenu(
       COLORS.ink,
       authorScale,
     );
+
+    // Reset-character button, styled with a wine/ember danger accent.
+    const btn = about.reset;
+    ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
+    ctx.fillRect(btn.x + 2, btn.y + 2, btn.w, btn.h);
+    ctx.fillStyle = COLORS.ink;
+    ctx.fillRect(btn.x - 1, btn.y - 1, btn.w + 2, btn.h + 2);
+    ctx.fillStyle = resetHovered ? COLORS.wine : COLORS.dusk;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.fillStyle = resetHovered ? COLORS.gold : COLORS.ember;
+    ctx.fillRect(btn.x, btn.y, btn.w, 1);
+    ctx.fillRect(btn.x, btn.y, 1, btn.h);
+    ctx.fillStyle = COLORS.night;
+    ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
+    ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
+    const resetLabel = "RESET CHARACTER";
+    drawPixelText(
+      ctx,
+      resetLabel,
+      btn.x + Math.round((btn.w - pixelTextWidth(resetLabel)) / 2),
+      btn.y + Math.round((btn.h - 5) / 2),
+      COLORS.white,
+      COLORS.ink,
+    );
   }
 
   // Footer divider + navigation / close hint.
   ctx.fillStyle = COLORS.steel;
   ctx.fillRect(x + 12, footerLineY, w - 24, 1);
-  const hint = "LEFT/RIGHT: TABS  UP/DOWN: SCROLL  TAB/ESC: CLOSE";
+  const hint =
+    activeTab === "about"
+      ? "LEFT/RIGHT: TABS  ENTER: RESET  TAB/ESC: CLOSE"
+      : "LEFT/RIGHT: TABS  UP/DOWN: SCROLL  TAB/ESC: CLOSE";
   const hintY = y + h - 16;
   drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
 }
