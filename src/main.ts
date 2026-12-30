@@ -28,6 +28,9 @@ import {
   drawExpOrbs,
   drawHud,
   drawCharacterMenu,
+  drawAdminPanel,
+  adminButtonRects,
+  clampAdminScroll,
   drawDamageNumbers,
   drawLevelUpOverlay,
   drawLevelUpWorld,
@@ -180,6 +183,28 @@ async function start(): Promise<void> {
 
   let showDebug = false;
   let showMenu = false;
+  let showAdmin = false;
+  let adminSelected = 0;
+  let adminHover = -1;
+  let adminScrollRow = 0;
+  // Add more admin buttons here; they lay out automatically in the two-column grid.
+  const adminItems: { label: string; run: () => void }[] = [
+    { label: "LEVEL -1", run: () => player.setLevel(player.level - 1) },
+    { label: "LEVEL +1", run: () => player.setLevel(player.level + 1) },
+  ];
+  const mouse = { x: -1, y: -1, clicked: false };
+  const updateMouse = (e: MouseEvent): void => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    mouse.x = ((e.clientX - rect.left) / rect.width) * VIEW_W;
+    mouse.y = ((e.clientY - rect.top) / rect.height) * VIEW_H;
+  };
+  canvas.addEventListener("pointermove", updateMouse);
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    updateMouse(e);
+    mouse.clicked = true;
+  });
   let jumpLatch = false;
   let downLatch = false;
   let attackLatch = false;
@@ -320,19 +345,71 @@ async function start(): Promise<void> {
       ctx.strokeRect(ccx - 24 + 0.5, ccy - 16 + 0.5, 48 - 1, 32 - 1);
     }
 
-    if (showMenu) drawCharacterMenu(ctx, player);
+    if (showAdmin) {
+      drawAdminPanel(ctx, player, adminItems, adminSelected, adminHover, adminScrollRow);
+    } else if (showMenu) drawCharacterMenu(ctx, player);
   }
 
   function frame(now: number): void {
     const frameTime = Math.min((now - last) / 1000, MAX_FRAME_TIME);
     last = now;
 
-    // The character menu pauses the simulation while it is open.
-    if (input.wasPressed("menu")) showMenu = !showMenu;
-    else if (input.wasPressed("closeMenu")) showMenu = false;
+    const adminClick = mouse.clicked;
+    mouse.clicked = false;
+
+    // The character menu (Tab) and admin panel (M) pause the simulation while open.
+    if (input.wasPressed("admin")) {
+      showAdmin = !showAdmin;
+      if (showAdmin) showMenu = false;
+    }
+    if (input.wasPressed("menu")) {
+      showMenu = !showMenu;
+      if (showMenu) showAdmin = false;
+    } else if (input.wasPressed("closeMenu")) {
+      showMenu = false;
+      showAdmin = false;
+    }
     if (input.wasPressed("debug")) showDebug = !showDebug;
 
-    if (showMenu) {
+    adminHover = -1;
+    if (showAdmin) {
+      const buttons = adminButtonRects(adminItems.length, adminScrollRow);
+      const hovered = buttons.find(
+        (btn) =>
+          mouse.x >= btn.x &&
+          mouse.x < btn.x + btn.w &&
+          mouse.y >= btn.y &&
+          mouse.y < btn.y + btn.h,
+      );
+      adminHover = hovered ? hovered.index : -1;
+      canvas.style.cursor = hovered ? "pointer" : "default";
+      // Two-column navigation: left/right moves between columns, up/down by rows.
+      if (input.wasPressed("left") && adminSelected % 2 === 1) adminSelected -= 1;
+      if (
+        input.wasPressed("right") &&
+        adminSelected % 2 === 0 &&
+        adminSelected + 1 < adminItems.length
+      ) {
+        adminSelected += 1;
+      }
+      if (input.wasPressed("jump") && adminSelected >= 2) adminSelected -= 2;
+      if (input.wasPressed("down") && adminSelected + 2 < adminItems.length) {
+        adminSelected += 2;
+      }
+      let activate = -1;
+      if (input.wasPressed("confirm")) activate = adminSelected;
+      if (adminClick && hovered) {
+        adminSelected = hovered.index;
+        activate = hovered.index;
+      }
+      if (activate >= 0) adminItems[activate]?.run();
+      adminSelected = Math.min(adminSelected, Math.max(0, adminItems.length - 1));
+      adminScrollRow = clampAdminScroll(adminSelected, adminItems.length, adminScrollRow);
+    } else {
+      canvas.style.cursor = "default";
+    }
+
+    if (showMenu || showAdmin) {
       // Drop buffered edge inputs so closing the menu doesn't trigger old presses.
       acc = 0;
       jumpLatch = false;

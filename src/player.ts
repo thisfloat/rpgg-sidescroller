@@ -440,6 +440,20 @@ export class Player {
     return gained;
   }
 
+  /**
+   * Directly set the character's level (used by the admin panel). Clamps to
+   * level 1+, keeps the experience bar below the next-level requirement and
+   * keeps current HP/mana within the new maximums.
+   */
+  setLevel(level: number): void {
+    const next = Math.max(1, Math.floor(level));
+    if (next === this.level) return;
+    this.level = next;
+    this.health = Math.min(this.health, this.maxHealth);
+    this.mana = Math.min(this.mana, this.maxMana);
+    this.exp = Math.min(this.exp, this.expToNextLevel - 1);
+  }
+
   /** Restore mana from a normal sword hit, capped at the current maximum. */
   restoreMana(amount: number): void {
     const before = this.mana;

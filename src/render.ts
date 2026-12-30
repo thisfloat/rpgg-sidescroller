@@ -1364,6 +1364,155 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
 }
 
+// ------------------------------------------------------------ admin panel ---
+
+/** Layout for the two-column admin item grid. */
+const ADMIN_PANEL = {
+  w: 272,
+  h: 156,
+  cols: 2,
+  rows: 7,
+  padX: 10,
+  gridTop: 24,
+  btnH: 13,
+  colGap: 6,
+  rowGap: 3,
+} as const;
+
+/** Number of item slots visible at once (two columns x seven rows). */
+export const ADMIN_VISIBLE_ITEMS = ADMIN_PANEL.cols * ADMIN_PANEL.rows;
+
+export interface AdminButtonRect {
+  /** Zero-based item index in the full admin item list. */
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Screen-space rectangles of the visible admin buttons (for mouse hit-testing). */
+export function adminButtonRects(itemCount: number, scrollRow: number): AdminButtonRect[] {
+  const { w, h, cols, rows, padX, gridTop, btnH, colGap, rowGap } = ADMIN_PANEL;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+  const btnW = Math.floor((w - padX * 2 - colGap * (cols - 1)) / cols);
+  const rowH = btnH + rowGap;
+  const rects: AdminButtonRect[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const index = (scrollRow + row) * cols + col;
+      if (index >= itemCount) return rects;
+      rects.push({
+        index,
+        x: x + padX + col * (btnW + colGap),
+        y: y + gridTop + row * rowH,
+        w: btnW,
+        h: btnH,
+      });
+    }
+  }
+  return rects;
+}
+
+/**
+ * Clamp the scroll row so the selected item stays visible inside the grid
+ * window. Call after moving the selection.
+ */
+export function clampAdminScroll(
+  selectedIndex: number,
+  itemCount: number,
+  scrollRow: number,
+): number {
+  const totalRows = Math.ceil(itemCount / ADMIN_PANEL.cols);
+  const maxScroll = Math.max(0, totalRows - ADMIN_PANEL.rows);
+  const selectedRow = Math.floor(selectedIndex / ADMIN_PANEL.cols);
+  let scroll = Math.min(Math.max(0, scrollRow), maxScroll);
+  if (selectedRow < scroll) scroll = selectedRow;
+  else if (selectedRow >= scroll + ADMIN_PANEL.rows) {
+    scroll = selectedRow - ADMIN_PANEL.rows + 1;
+  }
+  return Math.min(Math.max(0, scroll), maxScroll);
+}
+
+/** Draws the M admin panel over a dimmed paused game with compact two-column items. */
+export function drawAdminPanel(
+  ctx: CanvasRenderingContext2D,
+  player: Player,
+  items: readonly { label: string }[],
+  selectedIndex: number,
+  hoverIndex: number,
+  scrollRow: number,
+): void {
+  ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  const { w, h, rows } = ADMIN_PANEL;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+
+  // Drop shadow, then a muted steel / ink pixel frame around a night-blue panel.
+  ctx.fillStyle = "rgba(14, 15, 26, 0.6)";
+  ctx.fillRect(x - 1, y + 1, w + 6, h + 6);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, y, w, h);
+
+  // Small muted header: title on the left, live level stats on the right.
+  drawPixelText(ctx, "ADMIN", x + 10, y + 8, COLORS.slate);
+  const hp = Math.max(0, Math.round(player.health));
+  const maxHp = Math.max(1, Math.round(player.maxHealth));
+  const mana = Math.max(0, Math.round(player.mana));
+  const maxMana = Math.max(1, Math.round(player.maxMana));
+  const stats = `LV ${player.level}  HP ${hp}/${maxHp}  MANA ${mana}/${maxMana}  DMG ${player.baseAttackDamage}`;
+  drawPixelText(ctx, stats, x + w - 10 - pixelTextWidth(stats), y + 8, COLORS.mist);
+
+  // Header divider.
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 10, y + 18, w - 20, 1);
+
+  // Compact two-column item grid (scrolled by row when there are many items).
+  adminButtonRects(items.length, scrollRow).forEach((btn) => {
+    const active = btn.index === selectedIndex || btn.index === hoverIndex;
+    ctx.fillStyle = active ? COLORS.steel : COLORS.ink;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.fillStyle = active ? COLORS.mist : COLORS.steel;
+    ctx.fillRect(btn.x, btn.y, btn.w, 1);
+    ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
+    ctx.fillRect(btn.x, btn.y, 1, btn.h);
+    ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
+    const label = items[btn.index]?.label ?? "";
+    drawPixelText(
+      ctx,
+      label,
+      btn.x + 5,
+      btn.y + Math.round((btn.h - 5) / 2),
+      active ? COLORS.white : COLORS.mist,
+      COLORS.ink,
+    );
+  });
+
+  // Footer divider + muted hints (with a scroll hint when the grid overflows).
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 10, y + h - 17, w - 20, 1);
+  const overflows = items.length > rows * ADMIN_PANEL.cols;
+  const hint = overflows
+    ? "ENTER APPLY  UP/DOWN SCROLL  M/ESC CLOSE"
+    : "ENTER/CLICK APPLY  M/ESC CLOSE";
+  drawPixelText(
+    ctx,
+    hint,
+    x + Math.round((w - pixelTextWidth(hint)) / 2),
+    y + h - 12,
+    COLORS.slate,
+  );
+}
+
 // --------------------------------------------------------- damage numbers ---
 
 export interface DamageNumber {

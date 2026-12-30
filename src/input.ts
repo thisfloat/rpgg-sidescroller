@@ -8,7 +8,9 @@ export type Action =
   | "reset"
   | "debug"
   | "menu"
-  | "closeMenu";
+  | "closeMenu"
+  | "admin"
+  | "confirm";
 
 // Physical key codes (layout-independent). Add/remove keys here.
 const BINDINGS: Record<Action, string[]> = {
@@ -22,6 +24,8 @@ const BINDINGS: Record<Action, string[]> = {
   debug: ["F2"],
   menu: ["Tab"],
   closeMenu: ["Escape"],
+  admin: ["KeyM"],
+  confirm: ["Enter", "Space"],
 };
 
 export class Input {
