@@ -99,8 +99,8 @@ export const CHARGE_ATTACK = {
   manaCost: 25, // mana spent when the charged dash fires; needs this much to start charging
   noManaDelay: 0.2, // s the attack button must be held before a denied charge shows feedback
   noManaFlashTime: 0.45, // s the "NO MANA" popup and HUD mana-bar flash last after a denied charge
-  damageMultiplier: 3, // normal charged dash: 300% of ATTACK.damage, floored to a whole number
-  strongDamageMultiplier: 5, // strong charged dash: 500% of ATTACK.damage, floored to a whole number
+  damageMultiplier: 3, // normal charged dash: 300% of level-scaled base attack damage, floored
+  strongDamageMultiplier: 5, // strong charged dash: 500% of level-scaled base attack damage, floored
   dashDuration: 0.18, // s of forward travel once the dash fires
   dashSpeed: 133, // px/s while charged-dashing -> ~24 px total (1.5 tiles)
   activeStart: 0.01, // s from dash start when the blade starts hitting
@@ -174,6 +174,11 @@ export const MANA_CURVE = {
   growth: 1.1, // multiplier applied to max mana for each level after 1
 } satisfies GrowthCurve;
 
+export const DAMAGE_CURVE = {
+  base: ATTACK.damage, // base sword damage per hit at level 1
+  growth: 1.1, // multiplier applied to base attack damage for each level after 1
+} satisfies GrowthCurve;
+
 /** Value of `curve` at a given character `level` (rounded, minimum 1). */
 export function curveValue(curve: GrowthCurve, level: number): number {
   const steps = Math.max(0, level - 1);
@@ -193,6 +198,11 @@ export function maxHealthAtLevel(level: number): number {
 /** Max mana at the given character level. */
 export function maxManaAtLevel(level: number): number {
   return curveValue(MANA_CURVE, level);
+}
+
+/** Base sword damage per hit at the given character level (before multipliers). */
+export function attackDamageAtLevel(level: number): number {
+  return curveValue(DAMAGE_CURVE, level);
 }
 
 // Level-up celebration tuning: banner timing, particles, ring and camera shake.

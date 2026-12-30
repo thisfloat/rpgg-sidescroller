@@ -1258,6 +1258,7 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   const maxMana = Math.max(1, Math.round(player.maxMana));
   const exp = Math.max(0, Math.round(player.exp));
   const maxExp = Math.max(1, player.expToNextLevel);
+  const baseDamage = player.baseAttackDamage;
   const rows: { label: string; value: string; color: string }[] = [
     { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
     { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },
@@ -1266,15 +1267,15 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
     {
       label: "SWORD DAMAGE",
       value: ATTACK.combo
-        .map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`)
+        .map((hit) => `${Math.floor(baseDamage * hit.damageMultiplier)}`)
         .join("/"),
       color: COLORS.cream,
     },
     {
       label: "CHARGE DAMAGE",
       value: [
-        `${Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier)}`,
-        `${Math.floor(ATTACK.damage * CHARGE_ATTACK.strongDamageMultiplier)}`,
+        `${Math.floor(baseDamage * CHARGE_ATTACK.damageMultiplier)}`,
+        `${Math.floor(baseDamage * CHARGE_ATTACK.strongDamageMultiplier)}`,
       ].join("/"),
       color: COLORS.gold,
     },

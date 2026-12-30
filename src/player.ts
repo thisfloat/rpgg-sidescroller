@@ -6,6 +6,7 @@ import {
   PLAYER_SIZE,
   PLAYER_VITALS,
   TILE,
+  attackDamageAtLevel,
   expToNextLevel,
   maxHealthAtLevel,
   maxManaAtLevel,
@@ -278,15 +279,21 @@ export class Player {
     return ATTACK.combo.length;
   }
 
+  /** Base sword damage at the current level (before combo/charge multipliers). */
+  get baseAttackDamage(): number {
+    return attackDamageAtLevel(this.level);
+  }
+
   /** Damage dealt by the current attack, floored to a whole number. */
   get attackDamage(): number {
+    const base = this.baseAttackDamage;
     if (this.chargedDashing) {
       const multiplier = this.strongCharge
         ? CHARGE_ATTACK.strongDamageMultiplier
         : CHARGE_ATTACK.damageMultiplier;
-      return Math.floor(ATTACK.damage * multiplier);
+      return Math.floor(base * multiplier);
     }
-    return Math.floor(ATTACK.damage * this.attackDef.damageMultiplier);
+    return Math.floor(base * this.attackDef.damageMultiplier);
   }
 
   /** True only while the blade can hit things (the middle of a swing or charged dash). */
