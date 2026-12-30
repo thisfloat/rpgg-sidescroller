@@ -9,6 +9,7 @@ export interface SavedGame {
   facing: 1 | -1;
   level: number;
   exp: number;
+  gold: number;
   kills: number;
   health: number;
   mana: number;
@@ -38,6 +39,7 @@ export function loadSavedGame(): SavedGame | null {
       !isFiniteNumber(data.y) ||
       !isFiniteNumber(data.level) ||
       !isFiniteNumber(data.exp) ||
+      (data.gold !== undefined && !isFiniteNumber(data.gold)) ||
       !isFiniteNumber(data.kills) ||
       !isFiniteNumber(data.health) ||
       !isFiniteNumber(data.mana) ||
@@ -56,6 +58,8 @@ export function loadSavedGame(): SavedGame | null {
       facing: data.facing === -1 ? -1 : 1,
       level: Math.max(1, Math.floor(data.level)),
       exp: Math.max(0, data.exp),
+      // Older saves predate gold and default to 0.
+      gold: Math.max(0, Math.floor(data.gold ?? 0)),
       kills: Math.max(0, Math.floor(data.kills)),
       health: data.health,
       mana: Math.max(0, data.mana),

@@ -134,8 +134,10 @@ async function start(): Promise<void> {
     text: string,
     color: string,
     scale = 1,
+    life = 0.55,
+    icon?: DamageNumber["icon"],
   ): void => {
-    damageNumbers.push({ x, y, text, color, age: 0, life: 0.55, vy: -24, scale });
+    damageNumbers.push({ x, y, text, color, age: 0, life, vy: -24, scale, icon });
   };
   const spawnDamage = (
     x: number,
@@ -324,6 +326,7 @@ async function start(): Promise<void> {
       facing: player.facing,
       level: player.level,
       exp: player.exp,
+      gold: player.gold,
       kills: player.kills,
       health: player.health,
       mana: player.mana,
@@ -364,6 +367,7 @@ async function start(): Promise<void> {
         facing: save.facing,
         level: save.level,
         exp: save.exp,
+        gold: save.gold,
         kills: save.kills,
         health: save.health,
         mana: save.mana,
@@ -971,10 +975,21 @@ async function start(): Promise<void> {
               enemy.startChargeCarry(player.x, player.facing);
               chargeCarried.push(enemy);
             }
-            // Defeated enemies count toward the character's kill total and drop exp orbs.
+            // Defeated enemies count toward the character's kill total, drop exp orbs
+            // and award gold with a coin popup above the player.
             if (enemy.isDead) {
               player.kills += 1;
+              player.gold += MUSHROOM.goldReward;
               spawnExpOrbs(orbs, enemy.x, enemy.y - enemy.height / 2, MUSHROOM.expReward);
+              spawnFloatingText(
+                player.x,
+                player.y - PLAYER_SIZE.h - 10,
+                `+${MUSHROOM.goldReward}`,
+                COLORS.gold,
+                1.2,
+                0.8,
+                "coin",
+              );
             }
           }
         }

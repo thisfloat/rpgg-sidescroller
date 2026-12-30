@@ -138,6 +138,8 @@ export class Player {
   health: number = maxHealthAtLevel(1);
   /** Remaining mana. */
   mana: number = maxManaAtLevel(1);
+  /** Gold collected from defeated enemies. */
+  gold: number = 0;
   /** Experience points toward the next level. */
   exp: number = 0;
   /** Current level (increases when exp reaches the level requirement). */
@@ -377,6 +379,7 @@ export class Player {
   resetProgress(): void {
     this.level = 1;
     this.exp = 0;
+    this.gold = 0;
     this.kills = 0;
     this.health = this.maxHealth;
     this.mana = this.maxMana;
@@ -395,6 +398,7 @@ export class Player {
       facing: 1 | -1;
       level: number;
       exp: number;
+      gold: number;
       kills: number;
       health: number;
       mana: number;
@@ -408,6 +412,7 @@ export class Player {
       Math.max(0, Math.floor(state.exp)),
       Math.max(0, this.expToNextLevel - 1),
     );
+    this.gold = Math.max(0, Math.floor(state.gold));
     this.kills = Math.max(0, Math.floor(state.kills));
     this.health = Math.min(this.maxHealth, Math.max(1, state.health));
     this.mana = Math.min(this.maxMana, Math.max(0, state.mana));

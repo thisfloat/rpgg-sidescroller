@@ -1122,6 +1122,50 @@ function drawPixelText(
   }
 }
 
+// 7x7 gold coin icon: ink outline, sand rim, gold face and a small cream
+// glint on the upper-left. Used for the HUD gold counter and gold popups.
+// # = ink outline, o = gold face, W = cream glint, r = sand rim/shadow.
+const COIN_ICON = [
+  "..###..",
+  ".#rrr#.",
+  "#rWWor#",
+  "#rooor#",
+  "#rooor#",
+  ".#rrr#.",
+  "..###..",
+] as const;
+const COIN_ICON_SIZE = COIN_ICON.length;
+
+function drawCoinIcon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale = 1,
+): void {
+  for (let row = 0; row < COIN_ICON.length; row++) {
+    const line = COIN_ICON[row];
+    for (let col = 0; col < line.length; col++) {
+      const ch = line[col];
+      if (ch === ".") continue;
+      ctx.fillStyle =
+        ch === "#"
+          ? COLORS.ink
+          : ch === "W"
+            ? COLORS.cream
+            : ch === "r"
+              ? COLORS.sand
+              : COLORS.gold;
+      // Snap every pixel block to whole pixels (same as the pixel font) so
+      // fractional scales like the 1.2x kill popup stay crisp and opaque.
+      const px0 = Math.round(x + col * scale);
+      const px1 = Math.max(px0 + 1, Math.round(x + (col + 1) * scale));
+      const py0 = Math.round(y + row * scale);
+      const py1 = Math.max(py0 + 1, Math.round(y + (row + 1) * scale));
+      ctx.fillRect(px0, py0, px1 - px0, py1 - py0);
+    }
+  }
+}
+
 function drawHudBar(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1364,12 +1408,25 @@ export function drawHud(
   const levelColor = pulse && levelUpAge < 0.12 ? COLORS.white : COLORS.gold;
   const levelX = x;
   const levelY = manaY + barH + 3;
+  const levelDrawY = pulse ? levelY - 1 : levelY;
   drawPixelTextOutlined(
     ctx,
     levelText,
     levelX,
-    pulse ? levelY - 1 : levelY,
+    levelDrawY,
     levelColor,
+    COLORS.ink,
+  );
+
+  // Gold counter sits below the mana bar, to the right of the level badge.
+  const goldX = levelX + pixelTextWidth(levelText) + 5;
+  drawCoinIcon(ctx, goldX, levelDrawY - 1, 1);
+  drawPixelTextOutlined(
+    ctx,
+    formatCompactNumber(player.gold),
+    goldX + COIN_ICON_SIZE + 2,
+    levelDrawY,
+    COLORS.gold,
     COLORS.ink,
   );
 
@@ -1617,6 +1674,11 @@ const CHARACTER_MENU_STAT_BUILDERS: readonly ((player: Player) => CharacterMenuS
       color: COLORS.gold,
     };
   },
+  (player) => ({
+    label: "GOLD",
+    value: formatCompactNumber(player.gold),
+    color: COLORS.gold,
+  }),
   (player) => ({
     label: "SWORD DAMAGE",
     value: ATTACK.combo
@@ -2399,20 +2461,28 @@ export interface DamageNumber {
   vy: number;
   /** Font scale (1 = normal size). */
   scale?: number;
+  /** Optional icon drawn to the left of the text. */
+  icon?: "coin";
 }
 
 /**
  * Floating numbers/pickups text. White = damage dealt by the player to an
- * enemy, red = damage the player took, gold = exp collected. Call inside the
- * camera-translated context.
+ * enemy, red = damage the player took, gold = exp collected or gold gained.
+ * Call inside the camera-translated context.
  */
 export function drawDamageNumbers(ctx: CanvasRenderingContext2D, numbers: DamageNumber[]): void {
   for (const number of numbers) {
     const scale = number.scale ?? 1;
-    const x = Math.round(number.x - pixelTextWidth(number.text, scale) / 2);
+    const iconW = number.icon ? (COIN_ICON_SIZE + 2) * scale : 0;
+    const totalW = iconW + pixelTextWidth(number.text, scale);
+    const x = Math.round(number.x - totalW / 2);
     // Keep the text vertically centered on the same point as an unscaled popup.
     const y = Math.round(number.y - 2.5 * (scale - 1));
-    drawPixelText(ctx, number.text, x, y, number.color, COLORS.ink, scale);
+    if (number.icon === "coin") {
+      // Center the taller coin on the text line.
+      drawCoinIcon(ctx, x, y - scale, scale);
+    }
+    drawPixelText(ctx, number.text, x + iconW, y, number.color, COLORS.ink, scale);
   }
 }
 

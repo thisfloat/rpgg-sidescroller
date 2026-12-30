@@ -260,6 +260,7 @@ export const MUSHROOM = {
   pauseMax: 3.0, // s stood still
   health: 50,
   expReward: 25, // total experience dropped as EXP orbs when squashed
+  goldReward: 10, // gold awarded directly to the player when squashed
   contactDamage: 10, // player HP lost when a live mushroom touches the hero
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker
