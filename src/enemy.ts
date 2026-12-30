@@ -42,6 +42,13 @@ export class Mushroom {
   /** Seconds left before the next walk/idle transition (walkTimer while walking). */
   private walkTimer = 0;
   private idleTimer = 0;
+  /** Swept along in front of the hero by a charged dash until it ends. */
+  private carriedByCharge = false;
+  private carryDir: 1 | -1 = 1;
+  private carryOffset = 0;
+  private carryTargetX = 0;
+  /** Seconds after a charged launch during which touching the hero is harmless. */
+  private contactGraceTimer = 0;
 
   get halfW(): number {
     return MUSHROOM.size.w / 2;
@@ -57,6 +64,11 @@ export class Mushroom {
   /** True once the death animation has played out and the enemy can be removed. */
   get isGone(): boolean {
     return this.state === "dead" && this.deadTimer >= MUSHROOM.deathTime;
+  }
+
+  /** False while carried or briefly after a charged launch. */
+  get canHurtPlayer(): boolean {
+    return !this.carriedByCharge && this.contactGraceTimer <= 0;
   }
 
   get hitbox(): Rect {
@@ -84,6 +96,11 @@ export class Mushroom {
     this.hurtTimer = 0;
     this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
     this.idleTimer = 0;
+    this.carriedByCharge = false;
+    this.carryDir = 1;
+    this.carryOffset = 0;
+    this.carryTargetX = 0;
+    this.contactGraceTimer = 0;
   }
 
   /**
@@ -116,12 +133,55 @@ export class Mushroom {
     return applied;
   }
 
+  /**
+   * Sweep this enemy along in front of the hero during a charged dash, keeping
+   * its initial relative offset (at least `MUSHROOM.chargedCarryOffset`) until
+   * the dash ends.
+   */
+  startChargeCarry(heroX: number, dir: 1 | -1): void {
+    this.carriedByCharge = true;
+    this.carryDir = dir;
+    this.carryOffset = Math.max(MUSHROOM.chargedCarryOffset, (this.x - heroX) * dir);
+    this.carryTargetX = heroX + dir * this.carryOffset;
+    this.state = "hurt";
+    this.hurtTimer = MUSHROOM.hurtTime;
+    this.vx = 0;
+    this.vy = 0;
+    this.onGround = false;
+  }
+
+  /** Move the carry anchor along with the hero's current position. */
+  setChargeCarryAnchor(heroX: number, dir: 1 | -1): void {
+    if (!this.carriedByCharge) return;
+    this.carryDir = dir;
+    this.carryTargetX = heroX + dir * this.carryOffset;
+  }
+
+  /** Launch away from the hero when the charged dash finishes. */
+  releaseChargeCarry(knockbackMultiplier: number): void {
+    if (!this.carriedByCharge) return;
+    this.carriedByCharge = false;
+    this.state = "hurt";
+    this.hurtTimer = MUSHROOM.hurtTime;
+    this.contactGraceTimer = MUSHROOM.chargedCarryGraceTime;
+    this.facing = this.carryDir === 1 ? -1 : 1;
+    this.vx = this.carryDir * MUSHROOM.hurtKnockbackX * knockbackMultiplier;
+    this.vy = MUSHROOM.hurtKnockbackY * knockbackMultiplier;
+    this.onGround = false;
+  }
+
   update(dt: number, level: Level): void {
     this.animTime += dt;
     this.flashTimer = Math.max(0, this.flashTimer - dt);
+    this.contactGraceTimer = Math.max(0, this.contactGraceTimer - dt);
 
     if (this.state === "dead") {
       this.deadTimer += dt;
+      return;
+    }
+
+    if (this.carriedByCharge) {
+      this.moveX(this.carryTargetX - this.x, level);
       return;
     }
 
@@ -183,32 +243,41 @@ export class Mushroom {
   /** Move horizontally against solid tiles. Returns true if a wall blocked movement. */
   private moveX(dx: number, level: Level): boolean {
     if (dx === 0) return false;
-    let nx = this.x + dx;
     const half = this.halfW;
     const ty0 = Math.floor((this.y - this.height) / TILE);
     const ty1 = Math.floor((this.y - EPS) / TILE);
+    // Sub-step so a large sweep (e.g. carried by a charged dash) can't tunnel
+    // past a wall and land inside a thick solid block.
+    const maxStep = TILE / 2;
+    let remaining = dx;
     let hitWall = false;
 
-    if (dx > 0) {
-      const tx = Math.floor((nx + half) / TILE);
-      for (let ty = ty0; ty <= ty1; ty++) {
-        if (isSolid(level, tx, ty)) {
-          nx = tx * TILE - half - EPS;
-          hitWall = true;
-          break;
+    while (remaining !== 0) {
+      const step = Math.max(-maxStep, Math.min(maxStep, remaining));
+      remaining -= step;
+      let nx = this.x + step;
+      if (step > 0) {
+        const tx = Math.floor((nx + half) / TILE);
+        for (let ty = ty0; ty <= ty1; ty++) {
+          if (isSolid(level, tx, ty)) {
+            nx = tx * TILE - half - EPS;
+            hitWall = true;
+            break;
+          }
+        }
+      } else {
+        const tx = Math.floor((nx - half) / TILE);
+        for (let ty = ty0; ty <= ty1; ty++) {
+          if (isSolid(level, tx, ty)) {
+            nx = (tx + 1) * TILE + half;
+            hitWall = true;
+            break;
+          }
         }
       }
-    } else {
-      const tx = Math.floor((nx - half) / TILE);
-      for (let ty = ty0; ty <= ty1; ty++) {
-        if (isSolid(level, tx, ty)) {
-          nx = (tx + 1) * TILE + half;
-          hitWall = true;
-          break;
-        }
-      }
+      this.x = nx;
+      if (hitWall) break;
     }
-    this.x = nx;
     return hitWall;
   }
 

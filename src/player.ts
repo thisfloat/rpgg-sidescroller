@@ -103,6 +103,10 @@ export class Player {
   chargeTimer = 0;
   /** Seconds elapsed in the current charged dash attack (0 when not charged-dashing). */
   chargedDashTime = 0;
+  /** Increments each time an attack press tries to charge without enough mana. */
+  noManaAttemptId = 0;
+  /** Seconds left flashing the "no mana" feedback on the HUD/hero popup. */
+  noManaFlashTimer = 0;
   /** Seconds elapsed in the current dash (0 when not dashing). */
   dashTime = 0;
   /** Seconds until the next dash is allowed (0 = ready). */
@@ -138,6 +142,8 @@ export class Player {
   private attackRestartDelay = 0;
   private lungeTimer = 0;
   private charging = false;
+  private noManaHolding = false;
+  private noManaHoldTimer = 0;
   private chargedDashing = false;
   private chargedDashDir: 1 | -1 = 1;
   private currentChargedWake: ChargedDashWake | null = null;
@@ -172,6 +178,11 @@ export class Player {
   /** True while the attack button is being held to build up a charged dash. */
   get isCharging(): boolean {
     return this.charging;
+  }
+
+  /** True once the hold has lasted long enough to show the charge animation. */
+  get isChargeVisible(): boolean {
+    return this.charging && this.chargeTimer >= CHARGE_ATTACK.chargeAnimDelay;
   }
 
   /** Charge progress from 0 to 1. */
@@ -256,6 +267,7 @@ export class Player {
     this.comboStep = 0;
     this.chargeTimer = 0;
     this.chargedDashTime = 0;
+    this.noManaFlashTimer = 0;
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.afterimages = [];
@@ -276,6 +288,8 @@ export class Player {
     this.attackRestartDelay = 0;
     this.lungeTimer = 0;
     this.charging = false;
+    this.noManaHolding = false;
+    this.noManaHoldTimer = 0;
     this.chargedDashing = false;
     this.chargedDashDir = 1;
     this.dashing = false;
@@ -376,6 +390,7 @@ export class Player {
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     this.dropTimer = Math.max(0, this.dropTimer - dt);
     this.lungeTimer = Math.max(0, this.lungeTimer - dt);
+    this.noManaFlashTimer = Math.max(0, this.noManaFlashTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
@@ -412,9 +427,32 @@ export class Player {
     // button held builds charge (if enough mana is available), and once full the
     // charged dash (aimed by the held direction / facing) fires automatically
     // while still held, spending CHARGE_ATTACK.manaCost.
-    if (input.attackPressed && controllable && this.mana >= CHARGE_ATTACK.manaCost) {
-      this.charging = true;
-      this.chargeTimer = 0;
+    if (input.attackPressed && controllable) {
+      if (this.mana >= CHARGE_ATTACK.manaCost) {
+        this.charging = true;
+        this.chargeTimer = 0;
+        this.noManaHolding = false;
+        this.noManaHoldTimer = 0;
+      } else {
+        // Still do the normal swing; only show the denied-charge feedback if
+        // the button stays held long enough to be a charge attempt, not a tap.
+        this.noManaHolding = true;
+        this.noManaHoldTimer = 0;
+      }
+    }
+    if (this.noManaHolding) {
+      if (!controllable || !input.attackHeld) {
+        this.noManaHolding = false;
+        this.noManaHoldTimer = 0;
+      } else {
+        this.noManaHoldTimer += dt;
+        if (this.noManaHoldTimer >= CHARGE_ATTACK.noManaDelay) {
+          this.noManaHolding = false;
+          this.noManaHoldTimer = 0;
+          this.noManaAttemptId += 1;
+          this.noManaFlashTimer = CHARGE_ATTACK.noManaFlashTime;
+        }
+      }
     }
     if (this.charging) {
       if (!controllable || !input.attackHeld) {

@@ -87,10 +87,13 @@ export const ATTACK = {
 // gravity-free dash strike fires automatically for 300% base sword damage.
 export const CHARGE_ATTACK = {
   chargeTime: 0.6, // s the attack button must be held before the dash fires
+  chargeAnimDelay: 0.2, // s of holding before the charge sparks appear (hides them on normal taps)
   manaCost: 25, // mana spent when the charged dash fires; needs this much to start charging
+  noManaDelay: 0.2, // s the attack button must be held before a denied charge shows feedback
+  noManaFlashTime: 0.45, // s the "NO MANA" popup and HUD mana-bar flash last after a denied charge
   damageMultiplier: 3, // 300% of ATTACK.damage, floored to a whole number
   dashDuration: 0.18, // s of forward travel once the dash fires
-  dashSpeed: 420, // px/s while charged-dashing -> ~76 px total (~4.7 tiles)
+  dashSpeed: 267, // px/s while charged-dashing -> ~48 px total (3 tiles)
   activeStart: 0.01, // s from dash start when the blade starts hitting
   activeEnd: 0.17, // s from dash start when the blade stops hitting
   hitbox: {
@@ -226,6 +229,9 @@ export const MUSHROOM = {
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker
   hurtKnockbackY: -120, // px/s upward pop
+  chargedKnockbackMultiplier: 2, // charged dash hits launch light enemies farther
+  chargedCarryOffset: 14, // px ahead of the hero's center where swept enemies are held
+  chargedCarryGraceTime: 0.35, // s released enemies are harmless so overlap can't hurt the hero
   flashTime: 0.12, // s the mushroom flashes white when hit by the sword
   deathTime: 0.4, // s the death animation plays before the enemy is removed
   respawnTime: 60, // s after being defeated before it respawns at its spawn point

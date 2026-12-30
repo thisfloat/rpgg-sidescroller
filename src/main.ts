@@ -108,6 +108,7 @@ async function start(): Promise<void> {
   const enemies: Mushroom[] = [];
   const orbs: ExpOrb[] = [];
   const levelUps: LevelUpEffect[] = [];
+  const chargeCarried: Mushroom[] = [];
   let shakeTime = 0;
 
   /** Starts (or refreshes) the level-up celebration at the hero's position. */
@@ -169,6 +170,7 @@ async function start(): Promise<void> {
   let last = performance.now();
   let elapsed = 0;
   let hitLagTime = 0;
+  let lastNoManaAttemptId = 0;
 
   function cameraTarget() {
     return { x: player.x, y: player.y - PLAYER_SIZE.h / 2, facing: player.facing };
@@ -180,6 +182,7 @@ async function start(): Promise<void> {
     orbs.length = 0;
     damageNumbers.length = 0;
     levelUps.length = 0;
+    chargeCarried.length = 0;
     shakeTime = 0;
     hitLagTime = 0;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
@@ -352,6 +355,20 @@ async function start(): Promise<void> {
       attackLatch = false;
       dashLatch = false;
       player.update(FIXED_DT, stepInput, level);
+      if (player.noManaAttemptId !== lastNoManaAttemptId) {
+        lastNoManaAttemptId = player.noManaAttemptId;
+        spawnFloatingText(player.x, player.y - PLAYER_SIZE.h - 8, "NO MANA", COLORS.slate);
+      }
+      // Sweep enemies hit by a charged dash along in front of the hero, then
+      // launch them all when the dash ends.
+      if (player.isChargedDashing) {
+        for (const enemy of chargeCarried) enemy.setChargeCarryAnchor(player.x, player.facing);
+      } else if (chargeCarried.length > 0) {
+        for (const enemy of chargeCarried) {
+          enemy.releaseChargeCarry(MUSHROOM.chargedKnockbackMultiplier);
+        }
+        chargeCarried.length = 0;
+      }
       for (const enemy of enemies) enemy.update(FIXED_DT, level);
 
       // Sword hits: one hit per enemy per swing.
@@ -366,6 +383,10 @@ async function start(): Promise<void> {
             player.restoreMana(ATTACK.manaOnHit);
             hitLagTime = ATTACK.hitLagTime;
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
+            if (player.isChargedDashing && !enemy.isDead) {
+              enemy.startChargeCarry(player.x, player.facing);
+              chargeCarried.push(enemy);
+            }
             // Defeated enemies count toward the character's kill total and drop exp orbs.
             if (enemy.isDead) {
               player.kills += 1;
@@ -381,7 +402,7 @@ async function start(): Promise<void> {
         if (enemy.isDead) continue;
         // The charged dash is a momentum strike: it passes through enemies
         // without taking contact damage or getting shoved out of the dash.
-        if (player.isChargedDashing) continue;
+        if (player.isChargedDashing || !enemy.canHurtPlayer) continue;
         const enemyBox = enemy.hitbox;
         if (!rectsOverlap(player.hitbox, enemyBox)) continue;
         const dealt = player.takeDamage(MUSHROOM.contactDamage, enemy.x);

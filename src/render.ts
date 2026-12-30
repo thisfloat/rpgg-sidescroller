@@ -305,21 +305,91 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
  * builds. Call inside the camera-translated context, after drawing the hero.
  */
 export function drawCharge(ctx: CanvasRenderingContext2D, player: Player): void {
-  if (!player.isCharging) return;
+  if (!player.isChargeVisible) return;
   const ratio = player.chargeRatio;
   const cx = Math.round(player.x);
   const bodyY = Math.round(player.y) - PLAYER_SIZE.h / 2;
+  const t = player.animTime;
 
-  // Sparks orbit the body and pull inward as the charge fills.
-  const sparkCount = 3 + Math.floor(ratio * 4);
-  const spin = player.animTime * (5 + ratio * 5);
-  const radius = 13 - ratio * 3;
+  // Energy halo: two counter-rotating dotted rings that tighten as the charge fills.
+  const haloRadius = 16 - ratio * 4;
+  ctx.save();
+  for (let ring = 0; ring < 2; ring++) {
+    const spin = t * (2.2 + ratio * 3) * (ring === 0 ? 1 : -1) + ring * Math.PI;
+    const dots = 20 + Math.floor(ratio * 8);
+    const r = haloRadius + ring * 2;
+    ctx.globalAlpha = (0.38 + ratio * 0.4) * (ring === 0 ? 1 : 0.7);
+    for (let i = 0; i < dots; i++) {
+      if (i % 5 === 0) continue; // gaps read as a spinning ring
+      const a = spin + (i / dots) * Math.PI * 2;
+      const x = Math.round(cx + Math.cos(a) * r);
+      const y = Math.round(bodyY + Math.sin(a) * r * 1.1);
+      const big = i % 4 === 0;
+      ctx.fillStyle = big ? COLORS.white : i % 2 === 0 ? COLORS.gold : COLORS.cream;
+      if (big) ctx.fillRect(x - 1, y, 3, 1);
+      else ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  ctx.restore();
+
+  // Inward streaks racing from the outside toward the hero.
+  const streaks = 5 + Math.floor(ratio * 5);
+  ctx.save();
+  for (let i = 0; i < streaks; i++) {
+    const phase = (t * (1.6 + ratio * 1.4) + i / streaks) % 1;
+    const angle = i * 2.399963 + t * 0.35;
+    const outer = 24 - ratio * 3;
+    const inner = 11 - ratio * 2;
+    const radius = outer + (inner - outer) * phase;
+    const x = Math.round(cx + Math.cos(angle) * radius);
+    const y = Math.round(bodyY + Math.sin(angle) * radius * 1.1);
+    ctx.globalAlpha = (0.35 + 0.65 * phase) * (0.55 + ratio * 0.45);
+    ctx.fillStyle = phase > 0.7 ? COLORS.white : i % 2 === 0 ? COLORS.gold : COLORS.ice;
+    const size = phase > 0.75 ? 2 : 1;
+    ctx.fillRect(x, y, size, size);
+  }
+  ctx.restore();
+
+  // Bright orbiting sparks with short tails, pulling inward as charge fills.
+  const sparkCount = 5 + Math.floor(ratio * 5);
+  const spin = t * (6 + ratio * 6);
+  const radius = 16 - ratio * 4;
   for (let i = 0; i < sparkCount; i++) {
     const angle = spin + (i / sparkCount) * Math.PI * 2;
+    for (let tail = 2; tail >= 1; tail--) {
+      const ta = angle - tail * 0.18;
+      const tx = Math.round(cx + Math.cos(ta) * radius);
+      const ty = Math.round(bodyY + Math.sin(ta) * radius * 1.1);
+      ctx.fillStyle = tail === 1 ? COLORS.gold : COLORS.ember;
+      ctx.fillRect(tx, ty, 1, 1);
+    }
     const sx = Math.round(cx + Math.cos(angle) * radius);
-    const sy = Math.round(bodyY + Math.sin(angle) * radius * 0.9);
-    ctx.fillStyle = i % 3 === 0 ? COLORS.cream : i % 3 === 1 ? COLORS.gold : COLORS.ice;
+    const sy = Math.round(bodyY + Math.sin(angle) * radius * 1.1);
+    // Diamond-shaped 3x3 spark with a white-hot core.
+    ctx.fillStyle = i % 2 === 0 ? COLORS.gold : COLORS.cream;
+    ctx.fillRect(sx, sy - 1, 1, 3);
+    ctx.fillRect(sx - 1, sy, 3, 1);
+    ctx.fillStyle = COLORS.white;
     ctx.fillRect(sx, sy, 1, 1);
+    if (ratio > 0.55 && i % 2 === 0) {
+      ctx.fillStyle = COLORS.ice;
+      ctx.fillRect(sx - 2, sy, 1, 1);
+      ctx.fillRect(sx + 2, sy, 1, 1);
+    }
+  }
+
+  // Near-full charge: crackling white flecks hugging the body.
+  if (ratio > 0.7) {
+    const flecks = 4 + Math.floor(((ratio - 0.7) / 0.3) * 6);
+    for (let i = 0; i < flecks; i++) {
+      const a = i * 1.7 + t * 9;
+      const r = 8 + (i % 3) * 2;
+      const x = Math.round(cx + Math.cos(a) * r);
+      const y = Math.round(bodyY + Math.sin(a) * r);
+      if ((i + Math.floor(t * 24)) % 2 === 0) continue;
+      ctx.fillStyle = COLORS.white;
+      ctx.fillRect(x, y, 1, 1);
+    }
   }
 }
 
@@ -832,10 +902,13 @@ export function drawHud(
   const gap = 10;
 
   const textX = x + barW + 5;
+  // Flash the mana bar red when a charge attempt is denied for lack of mana.
+  const noManaFlash =
+    player.noManaFlashTimer > 0 && Math.floor(player.noManaFlashTimer * 24) % 2 === 0;
   drawHudBar(ctx, x, 7, barW, barH, hp / maxHp, COLORS.wine);
-  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, COLORS.sky);
+  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, noManaFlash ? COLORS.wine : COLORS.sky);
   drawPixelText(ctx, `${hp}/${maxHp}`, textX, 8, COLORS.white);
-  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, COLORS.white);
+  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, noManaFlash ? COLORS.wine : COLORS.white);
 
   // EXP: a thin line across the bottom of the screen with the number inside it.
   const expBarW = VIEW_W - x * 2;
