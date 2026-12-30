@@ -540,7 +540,7 @@ async function start(): Promise<void> {
           };
         }),
     );
-    drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies, respawnPreviews);
+    drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies, player.maxHealth, respawnPreviews);
     drawExpOrbs(ctx, orbs);
 
     // The sprite frame is bottom-center anchored to the hitbox.

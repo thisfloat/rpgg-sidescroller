@@ -735,6 +735,7 @@ export function drawEnemies(
   sheet: SpriteSheet,
   flashSheet: SpriteSheet,
   enemies: Mushroom[],
+  playerMaxHealth: number,
   spawnPreviews: EnemySpawnPreview[] = [],
 ): void {
   for (const preview of spawnPreviews) {
@@ -772,11 +773,13 @@ export function drawEnemies(
     const cx = Math.round(enemy.x);
     const top = Math.round(enemy.y) - sheet.frameHeight;
 
-    // Level label above the head, e.g. "LV 1".
+    // Level label above the head, e.g. "LV 1". Turns red when the enemy's
+    // contact damage would take more than half the player's max HP.
     const levelText = `LV ${enemy.level}`;
     const levelX = Math.round(cx - pixelTextWidth(levelText) / 2);
     const levelY = top - 10;
-    drawPixelText(ctx, levelText, levelX, levelY, COLORS.gold, COLORS.ink);
+    const dangerous = enemy.contactDamage > playerMaxHealth * 0.5;
+    drawPixelText(ctx, levelText, levelX, levelY, dangerous ? COLORS.wine : COLORS.gold, COLORS.ink);
 
     // Thin red health bar, only once the enemy has taken damage.
     if (enemy.health < enemy.maxHealth) {

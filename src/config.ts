@@ -264,9 +264,9 @@ export const MUSHROOM = {
   pauseMin: 0.4, // s stood still
   pauseMax: 3.0, // s stood still
   health: 50,
-  expReward: 25, // total experience dropped as EXP orbs when squashed
+  expReward: 37.5, // total experience dropped as EXP orbs when squashed
   goldReward: 10, // gold awarded directly to the player when squashed
-  contactDamage: 10, // player HP lost when a live mushroom touches the hero
+  contactDamage: 15, // player HP lost when a live mushroom touches the hero
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker
   hurtKnockbackY: -120, // px/s upward pop
@@ -299,8 +299,8 @@ export const MUSHROOM_LEVEL_SPAWN = {
 // kept exact so a small increase still shows up.
 export const MUSHROOM_LEVEL_CURVES = {
   maxHealth: { base: MUSHROOM.health, growth: 1.5 }, // 50 -> 75 -> 113
-  contactDamage: { base: MUSHROOM.contactDamage, growth: 1.5 }, // 10 -> 15 -> 23
-  expReward: { base: MUSHROOM.expReward, growth: 1.5 }, // 25 -> 38 -> 56
+  contactDamage: { base: MUSHROOM.contactDamage, growth: 1.5 }, // 15 -> 23 -> 34
+  expReward: { base: MUSHROOM.expReward, growth: 1.5 }, // 38 -> 56 -> 84
   goldReward: { base: MUSHROOM.goldReward, growth: 1.5 }, // 10 -> 15 -> 23
   walkSpeed: { base: MUSHROOM.walkSpeed, growth: 1.1 }, // 26 -> 28.6 -> 31.5 px/s
 } satisfies Record<string, GrowthCurve>;
