@@ -966,14 +966,108 @@ function drawPixelTextOutlined(
   drawPixelText(ctx, text, x, y, color, null, scale);
 }
 
+/** Tiles covered by one minimap pixel, horizontally and vertically. */
+const MINIMAP_TILE_PX = 2;
+const MINIMAP_PAD = 2;
+const MINIMAP_MARGIN = 7;
+const MINIMAP_TOP = 6;
+
 /**
- * Draws the player's HP, mana and EXP bars in the top-left corner, plus the
- * level badge top-right. `levelUpAge` (seconds since the latest level-up, if
- * any) makes the badge pop and the EXP bar flash.
+ * Pre-renders the static translucent grayscale minimap (backing panel, frame
+ * and terrain) once at startup. The player marker is drawn live on top.
+ */
+export function makeMinimap(level: Level): HTMLCanvasElement {
+  const mapW = Math.ceil(level.width / MINIMAP_TILE_PX);
+  const mapH = Math.ceil(level.height / MINIMAP_TILE_PX);
+  const canvas = document.createElement("canvas");
+  canvas.width = mapW + MINIMAP_PAD * 2;
+  canvas.height = mapH + MINIMAP_PAD * 2;
+  const ctx = canvas.getContext("2d")!;
+
+  // Translucent dark backing with a thin gray frame.
+  ctx.fillStyle = "rgba(12, 12, 12, 0.55)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "rgba(190, 190, 190, 0.3)";
+  ctx.fillRect(0, 0, canvas.width, 1);
+  ctx.fillRect(0, canvas.height - 1, canvas.width, 1);
+  ctx.fillRect(0, 0, 1, canvas.height);
+  ctx.fillRect(canvas.width - 1, 0, 1, canvas.height);
+
+  // Terrain: each map pixel summarizes a 2x2 block of tiles, in grayscale.
+  for (let py = 0; py < mapH; py++) {
+    for (let px = 0; px < mapW; px++) {
+      let solid = false;
+      let oneway = false;
+      for (let oy = 0; oy < MINIMAP_TILE_PX; oy++) {
+        for (let ox = 0; ox < MINIMAP_TILE_PX; ox++) {
+          const tile = tileAt(
+            level,
+            px * MINIMAP_TILE_PX + ox,
+            py * MINIMAP_TILE_PX + oy,
+          );
+          if (tile === SOLID) solid = true;
+          else if (tile === ONEWAY) oneway = true;
+        }
+      }
+      if (solid) {
+        ctx.fillStyle = "rgba(225, 225, 225, 0.78)";
+      } else if (oneway) {
+        ctx.fillStyle = "rgba(160, 160, 160, 0.68)";
+      } else {
+        continue;
+      }
+      ctx.fillRect(MINIMAP_PAD + px, MINIMAP_PAD + py, 1, 1);
+    }
+  }
+
+  return canvas;
+}
+
+/**
+ * Blits the pre-rendered minimap into the top-right corner and overlays a
+ * bright marker for the player's position.
+ */
+function drawMinimap(
+  ctx: CanvasRenderingContext2D,
+  minimap: HTMLCanvasElement,
+  level: Level,
+  player: Player,
+): void {
+  const mapW = Math.ceil(level.width / MINIMAP_TILE_PX);
+  const mapH = Math.ceil(level.height / MINIMAP_TILE_PX);
+  const panelX = VIEW_W - MINIMAP_MARGIN - minimap.width;
+  const panelY = MINIMAP_TOP;
+  const mapX = panelX + MINIMAP_PAD;
+  const mapY = panelY + MINIMAP_PAD;
+
+  ctx.drawImage(minimap, panelX, panelY);
+
+  // Player marker: a 2x2 white dot with a dark outline, clamped to the map.
+  const markerX = Math.min(
+    mapW - 2,
+    Math.max(0, Math.floor(player.x / (TILE * MINIMAP_TILE_PX)) - 1),
+  );
+  const markerY = Math.min(
+    mapH - 2,
+    Math.max(0, Math.floor(player.y / (TILE * MINIMAP_TILE_PX)) - 1),
+  );
+  ctx.fillStyle = "rgba(10, 10, 10, 0.85)";
+  ctx.fillRect(mapX + markerX - 1, mapY + markerY - 1, 4, 4);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.fillRect(mapX + markerX, mapY + markerY, 2, 2);
+}
+
+/**
+ * Draws the player's HP, mana and EXP bars in the top-left corner, the level
+ * badge below the mana bar, and a translucent grayscale minimap top-right.
+ * `levelUpAge` (seconds since the latest level-up, if any) makes the badge pop
+ * and the EXP bar flash.
  */
 export function drawHud(
   ctx: CanvasRenderingContext2D,
   player: Player,
+  level: Level,
+  minimap: HTMLCanvasElement,
   levelUpAge: number | null = null,
 ): void {
   const hp = Math.max(0, Math.round(player.health));
@@ -998,10 +1092,12 @@ export function drawHud(
     Math.floor(player.manaGainFlashTimer * 24) % 2 === 0;
   const manaColor = noManaFlash ? COLORS.wine : manaGainFlash ? COLORS.ice : COLORS.sky;
   const manaTextColor = noManaFlash ? COLORS.wine : manaGainFlash ? COLORS.ice : COLORS.white;
-  drawHudBar(ctx, x, 7, barW, barH, hp / maxHp, COLORS.wine);
-  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, manaColor);
-  drawPixelText(ctx, `${hp}/${maxHp}`, textX, 8, COLORS.white);
-  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, manaTextColor);
+  const hpY = 7;
+  const manaY = hpY + gap;
+  drawHudBar(ctx, x, hpY, barW, barH, hp / maxHp, COLORS.wine);
+  drawHudBar(ctx, x, manaY, barW, barH, mana / maxMana, manaColor);
+  drawPixelText(ctx, `${hp}/${maxHp}`, textX, hpY + 1, COLORS.white);
+  drawPixelText(ctx, `${mana}/${maxMana}`, textX, manaY + 1, manaTextColor);
 
   // EXP: a thin line across the bottom of the screen with the number inside it.
   const expBarW = VIEW_W - x * 2;
@@ -1033,13 +1129,22 @@ export function drawHud(
     COLORS.night,
   );
 
-  // Level badge in the top-right corner; flashes white on level-up.
+  // Level badge below the mana bar; flashes white on level-up.
   const levelText = `LV ${player.level}`;
   const pulse = levelUpAge !== null && levelUpAge < LEVEL_UP.hudPulseTime;
   const levelColor = pulse && levelUpAge < 0.12 ? COLORS.white : COLORS.gold;
-  const levelX = VIEW_W - 7 - pixelTextWidth(levelText);
-  const levelY = pulse ? 7 : 8;
-  drawPixelTextOutlined(ctx, levelText, levelX, levelY, levelColor, COLORS.ink);
+  const levelX = x;
+  const levelY = manaY + barH + 3;
+  drawPixelTextOutlined(
+    ctx,
+    levelText,
+    levelX,
+    pulse ? levelY - 1 : levelY,
+    levelColor,
+    COLORS.ink,
+  );
+
+  drawMinimap(ctx, minimap, level, player);
 }
 
 // ----------------------------------------------------------- level-up fx ---

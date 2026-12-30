@@ -18,6 +18,7 @@ import { Camera } from "./camera";
 import { loadSpriteSheet, makeTintedSheet, drawAnimation, SpriteSheet } from "./sprites";
 import {
   makeSky,
+  makeMinimap,
   drawBackground,
   drawTiles,
   drawChargedWake,
@@ -101,6 +102,7 @@ async function start(): Promise<void> {
   const camera = new Camera();
   const sky = makeSky();
   const level = LEVEL;
+  const minimap = makeMinimap(level);
   const damageNumbers: DamageNumber[] = [];
   const spawnFloatingText = (
     x: number,
@@ -306,7 +308,7 @@ async function start(): Promise<void> {
     drawDamageNumbers(ctx, damageNumbers);
     ctx.restore();
 
-    drawHud(ctx, player, activeLevelUp ? activeLevelUp.age : null);
+    drawHud(ctx, player, level, minimap, activeLevelUp ? activeLevelUp.age : null);
     drawLevelUpOverlay(ctx, levelUps);
 
     if (showDebug) {
