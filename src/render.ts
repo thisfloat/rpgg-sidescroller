@@ -902,13 +902,20 @@ export function drawHud(
   const gap = 10;
 
   const textX = x + barW + 5;
-  // Flash the mana bar red when a charge attempt is denied for lack of mana.
+  // Flash the mana bar red when a charge attempt is denied for lack of mana,
+  // or bright cyan when a normal sword hit restores mana.
   const noManaFlash =
     player.noManaFlashTimer > 0 && Math.floor(player.noManaFlashTimer * 24) % 2 === 0;
+  const manaGainFlash =
+    !noManaFlash &&
+    player.manaGainFlashTimer > 0 &&
+    Math.floor(player.manaGainFlashTimer * 24) % 2 === 0;
+  const manaColor = noManaFlash ? COLORS.wine : manaGainFlash ? COLORS.ice : COLORS.sky;
+  const manaTextColor = noManaFlash ? COLORS.wine : manaGainFlash ? COLORS.ice : COLORS.white;
   drawHudBar(ctx, x, 7, barW, barH, hp / maxHp, COLORS.wine);
-  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, noManaFlash ? COLORS.wine : COLORS.sky);
+  drawHudBar(ctx, x, 7 + gap, barW, barH, mana / maxMana, manaColor);
   drawPixelText(ctx, `${hp}/${maxHp}`, textX, 8, COLORS.white);
-  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, noManaFlash ? COLORS.wine : COLORS.white);
+  drawPixelText(ctx, `${mana}/${maxMana}`, textX, 8 + gap, manaTextColor);
 
   // EXP: a thin line across the bottom of the screen with the number inside it.
   const expBarW = VIEW_W - x * 2;

@@ -383,9 +383,10 @@ async function start(): Promise<void> {
           if (enemy.isDead) continue;
           if (!rectsOverlap(sword, enemy.hitbox)) continue;
           const dealt = enemy.takeHit(player.attackDamage, player.x, player.attackId);
-          // White popup = damage dealt by the player; every landed hit restores mana.
+          // White popup = damage dealt by the player; normal sword hits restore mana,
+          // but the charged dash must not refuel itself.
           if (dealt > 0) {
-            player.restoreMana(ATTACK.manaOnHit);
+            if (!player.isChargedDashing) player.restoreMana(ATTACK.manaOnHit);
             hitLagTime = ATTACK.hitLagTime;
             spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
             if (player.isChargedDashing && !enemy.isDead) {

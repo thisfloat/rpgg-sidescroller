@@ -31,7 +31,8 @@ export const PHYSICS = {
 // carries into the next hit; hit 3 wraps back to hit 1 if you keep pressing.
 export const ATTACK = {
   damage: 10, // base HP removed per connected sword hit (before per-hit multiplier)
-  manaOnHit: 5, // mana restored each time a sword hit damages an enemy
+  manaOnHit: 5, // mana restored each time a normal sword hit damages an enemy
+  manaFlashTime: 0.3, // s the HUD mana bar flashes when a hit restores mana
   hitLagTime: 3 / 60, // s the simulation freezes when a swing connects (3 frames at 60 fps)
   combo: [
     {

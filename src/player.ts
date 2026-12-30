@@ -107,6 +107,8 @@ export class Player {
   noManaAttemptId = 0;
   /** Seconds left flashing the "no mana" feedback on the HUD/hero popup. */
   noManaFlashTimer = 0;
+  /** Seconds left flashing the HUD mana bar after a hit restores mana. */
+  manaGainFlashTimer = 0;
   /** Increments each time the player falls into a pit and takes fall damage. */
   pitFallDamageId = 0;
   /** HP actually lost on the latest pit fall. */
@@ -272,6 +274,7 @@ export class Player {
     this.chargeTimer = 0;
     this.chargedDashTime = 0;
     this.noManaFlashTimer = 0;
+    this.manaGainFlashTimer = 0;
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.afterimages = [];
@@ -360,9 +363,11 @@ export class Player {
     return gained;
   }
 
-  /** Restore mana from a landed hit, capped at the current maximum. */
+  /** Restore mana from a normal sword hit, capped at the current maximum. */
   restoreMana(amount: number): void {
+    const before = this.mana;
     this.mana = Math.min(this.maxMana, this.mana + amount);
+    if (this.mana > before) this.manaGainFlashTimer = ATTACK.manaFlashTime;
   }
 
   /**
@@ -411,6 +416,7 @@ export class Player {
     this.dropTimer = Math.max(0, this.dropTimer - dt);
     this.lungeTimer = Math.max(0, this.lungeTimer - dt);
     this.noManaFlashTimer = Math.max(0, this.noManaFlashTimer - dt);
+    this.manaGainFlashTimer = Math.max(0, this.manaGainFlashTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
