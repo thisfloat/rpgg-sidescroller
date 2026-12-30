@@ -148,7 +148,7 @@ export class Player {
   invulnTimer = 0;
   /** Seconds left showing the red "took damage" silhouette flash. */
   flashTimer = 0;
-  /** Admin flight mode: free movement ignoring gravity and tiles; attacking cancels it. */
+  /** Devtools flight mode: free movement ignoring gravity and tiles; attacking cancels it. */
   flying = false;
 
   private hurtTimer = 0;
@@ -194,7 +194,7 @@ export class Player {
     return this.flying;
   }
 
-  /** Enable/disable admin flight mode, dropping any attack or dash in progress. */
+  /** Enable/disable devtools flight mode, dropping any attack or dash in progress. */
   setFlying(enabled: boolean): void {
     if (this.flying === enabled) return;
     this.flying = enabled;
@@ -535,7 +535,7 @@ export class Player {
   }
 
   /**
-   * Directly set the character's level (used by the admin panel). Clamps to
+   * Directly set the character's level (used by the devtools panel). Clamps to
    * level 1+, keeps the experience bar below the next-level requirement and
    * keeps current HP/mana within the new maximums.
    */
@@ -629,7 +629,7 @@ export class Player {
       this.chargedDashWakes.shift();
     }
 
-    // ---- admin flight mode: free movement anywhere in the map ------------------
+    // ---- devtools flight mode: free movement anywhere in the map ------------------
     // Attacking cancels flight and falls through into the normal swing below.
     if (this.flying && input.attackPressed) this.setFlying(false);
     if (this.flying) {

@@ -1,6 +1,6 @@
 import { ATTACK, CHARGE_ATTACK, LEVEL_UP, PLAYER_SIZE, VIEW_W, VIEW_H, TILE, COLORS } from "./config";
 import { EMPTY, Level, ONEWAY, SOLID, tileAt } from "./level";
-import type { Player } from "./player";
+import type { Player, Rect } from "./player";
 import type { Mushroom } from "./enemy";
 import type { ExpOrb } from "./pickup";
 import { drawAnimation, type SpriteSheet } from "./sprites";
@@ -1295,7 +1295,7 @@ export function drawHud(
   drawMinimap(ctx, minimap, level, player);
 }
 
-/** Admin coordinate overlay: bottom-left badge showing the player's X/Y position. */
+/** Devtools coordinate overlay: bottom-left badge showing the player's X/Y position. */
 export function drawCoordOverlay(
   ctx: CanvasRenderingContext2D,
   playerX: number,
@@ -1641,10 +1641,10 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
 }
 
-// ------------------------------------------------------------ admin panel ---
+// ------------------------------------------------------------ devtools panel ---
 
-/** Layout for the admin panel: a full-width map dropdown above a two-column item grid. */
-const ADMIN_PANEL = {
+/** Layout for the devtools panel: a full-width map dropdown above a two-column item grid. */
+const DEVTOOLS_PANEL = {
   w: 272,
   h: 174,
   cols: 2,
@@ -1658,21 +1658,14 @@ const ADMIN_PANEL = {
 } as const;
 
 /** Number of item slots visible at once (two columns x seven rows). */
-export const ADMIN_VISIBLE_ITEMS = ADMIN_PANEL.cols * ADMIN_PANEL.rows;
+export const DEVTOOLS_VISIBLE_ITEMS = DEVTOOLS_PANEL.cols * DEVTOOLS_PANEL.rows;
 
-export interface AdminRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface AdminButtonRect extends AdminRect {
-  /** Zero-based item index in the full admin item list. */
+export interface DevtoolsButtonRect extends Rect {
+  /** Zero-based item index in the full devtools item list. */
   index: number;
 }
 
-export interface AdminMapSelectState {
+export interface DevtoolsMapSelectState {
   /** Map labels in selection order. */
   options: readonly string[];
   /** Index of the currently active map. */
@@ -1688,8 +1681,8 @@ export interface AdminMapSelectState {
 }
 
 /** Screen-space rectangle of the map select dropdown field. */
-export function adminMapSelectRect(): AdminRect {
-  const { w, h, padX, dropdownTop, btnH } = ADMIN_PANEL;
+export function devtoolsMapSelectRect(): Rect {
+  const { w, h, padX, dropdownTop, btnH } = DEVTOOLS_PANEL;
   return {
     x: Math.round((VIEW_W - w) / 2) + padX,
     y: Math.round((VIEW_H - h) / 2) + dropdownTop,
@@ -1699,8 +1692,8 @@ export function adminMapSelectRect(): AdminRect {
 }
 
 /** Screen-space rectangles of the expanded map options, listed below the field. */
-export function adminMapOptionRects(optionCount: number): AdminRect[] {
-  const field = adminMapSelectRect();
+export function devtoolsMapOptionRects(optionCount: number): Rect[] {
+  const field = devtoolsMapSelectRect();
   const gap = 2;
   return Array.from({ length: optionCount }, (_, index) => ({
     x: field.x,
@@ -1710,14 +1703,14 @@ export function adminMapOptionRects(optionCount: number): AdminRect[] {
   }));
 }
 
-/** Screen-space rectangles of the visible admin buttons (for mouse hit-testing). */
-export function adminButtonRects(itemCount: number, scrollRow: number): AdminButtonRect[] {
-  const { w, h, cols, rows, padX, gridTop, btnH, colGap, rowGap } = ADMIN_PANEL;
+/** Screen-space rectangles of the visible devtools buttons (for mouse hit-testing). */
+export function devtoolsButtonRects(itemCount: number, scrollRow: number): DevtoolsButtonRect[] {
+  const { w, h, cols, rows, padX, gridTop, btnH, colGap, rowGap } = DEVTOOLS_PANEL;
   const x = Math.round((VIEW_W - w) / 2);
   const y = Math.round((VIEW_H - h) / 2);
   const btnW = Math.floor((w - padX * 2 - colGap * (cols - 1)) / cols);
   const rowH = btnH + rowGap;
-  const rects: AdminButtonRect[] = [];
+  const rects: DevtoolsButtonRect[] = [];
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const index = (scrollRow + row) * cols + col;
@@ -1738,24 +1731,24 @@ export function adminButtonRects(itemCount: number, scrollRow: number): AdminBut
  * Clamp the scroll row so the selected item stays visible inside the grid
  * window. Call after moving the selection.
  */
-export function clampAdminScroll(
+export function clampDevtoolsScroll(
   selectedIndex: number,
   itemCount: number,
   scrollRow: number,
 ): number {
-  const totalRows = Math.ceil(itemCount / ADMIN_PANEL.cols);
-  const maxScroll = Math.max(0, totalRows - ADMIN_PANEL.rows);
-  const selectedRow = Math.floor(selectedIndex / ADMIN_PANEL.cols);
+  const totalRows = Math.ceil(itemCount / DEVTOOLS_PANEL.cols);
+  const maxScroll = Math.max(0, totalRows - DEVTOOLS_PANEL.rows);
+  const selectedRow = Math.floor(selectedIndex / DEVTOOLS_PANEL.cols);
   let scroll = Math.min(Math.max(0, scrollRow), maxScroll);
   if (selectedRow < scroll) scroll = selectedRow;
-  else if (selectedRow >= scroll + ADMIN_PANEL.rows) {
-    scroll = selectedRow - ADMIN_PANEL.rows + 1;
+  else if (selectedRow >= scroll + DEVTOOLS_PANEL.rows) {
+    scroll = selectedRow - DEVTOOLS_PANEL.rows + 1;
   }
   return Math.min(Math.max(0, scroll), maxScroll);
 }
 
-/** Draws an admin control box: dark fill with a 1px pixel border. */
-function drawAdminBox(ctx: CanvasRenderingContext2D, rect: AdminRect, active: boolean): void {
+/** Draws a panel control box: dark fill with a 1px pixel border. */
+function drawDevtoolsBox(ctx: CanvasRenderingContext2D, rect: Rect, active: boolean): void {
   const right = rect.x + rect.w - 1;
   const bottom = rect.y + rect.h - 1;
   ctx.fillStyle = active ? COLORS.steel : COLORS.ink;
@@ -1768,23 +1761,23 @@ function drawAdminBox(ctx: CanvasRenderingContext2D, rect: AdminRect, active: bo
 }
 
 /**
- * Draws the M admin panel over a dimmed paused game: a map select dropdown on
+ * Draws the M devtools panel over a dimmed paused game: a map select dropdown on
  * top and compact two-column items below. `selectedIndex` is 0 for the map
  * dropdown and `itemIndex + 1` for grid items.
  */
-export function drawAdminPanel(
+export function drawDevtoolsPanel(
   ctx: CanvasRenderingContext2D,
   player: Player,
   items: readonly { label: string }[],
   selectedIndex: number,
   hoverIndex: number,
   scrollRow: number,
-  mapSelect: AdminMapSelectState,
+  mapSelect: DevtoolsMapSelectState,
 ): void {
   ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  const { w, h, rows } = ADMIN_PANEL;
+  const { w, h, rows } = DEVTOOLS_PANEL;
   const x = Math.round((VIEW_W - w) / 2);
   const y = Math.round((VIEW_H - h) / 2);
 
@@ -1801,7 +1794,7 @@ export function drawAdminPanel(
   ctx.fillRect(x, y, w, h);
 
   // Small muted header: title on the left, live level stats on the right.
-  drawPixelText(ctx, "ADMIN", x + 10, y + 8, COLORS.slate);
+  drawPixelText(ctx, "DEVTOOLS", x + 10, y + 8, COLORS.slate);
   const hp = Math.max(0, Math.round(player.health));
   const maxHp = Math.max(1, Math.round(player.maxHealth));
   const mana = Math.max(0, Math.round(player.mana));
@@ -1814,9 +1807,9 @@ export function drawAdminPanel(
   ctx.fillRect(x + 10, y + 18, w - 20, 1);
 
   // Full-width map select dropdown field.
-  const field = adminMapSelectRect();
+  const field = devtoolsMapSelectRect();
   const fieldActive = mapSelect.focused || mapSelect.hovered || mapSelect.open;
-  drawAdminBox(ctx, field, fieldActive);
+  drawDevtoolsBox(ctx, field, fieldActive);
   const mapLabel = mapSelect.options[mapSelect.selectedIndex] ?? "MAP";
   drawPixelText(
     ctx,
@@ -1835,9 +1828,9 @@ export function drawAdminPanel(
   ctx.fillRect(caretX + 2, caretY + 2, 1, 1);
 
   // Compact two-column item grid (scrolled by row when there are many items).
-  adminButtonRects(items.length, scrollRow).forEach((btn) => {
+  devtoolsButtonRects(items.length, scrollRow).forEach((btn) => {
     const active = btn.index + 1 === selectedIndex || btn.index === hoverIndex;
-    drawAdminBox(ctx, btn, active);
+    drawDevtoolsBox(ctx, btn, active);
     const label = items[btn.index]?.label ?? "";
     drawPixelText(
       ctx,
@@ -1851,7 +1844,7 @@ export function drawAdminPanel(
 
   // Expanded map options overlay the grid below the field so they stay legible.
   if (mapSelect.open) {
-    const options = adminMapOptionRects(mapSelect.options.length);
+    const options = devtoolsMapOptionRects(mapSelect.options.length);
     const firstOption = options[0];
     if (firstOption) {
       const lastOption = options[options.length - 1];
@@ -1866,7 +1859,7 @@ export function drawAdminPanel(
     options.forEach((option, index) => {
       const highlighted = index === mapSelect.highlightedIndex;
       const current = index === mapSelect.selectedIndex;
-      drawAdminBox(ctx, option, highlighted);
+      drawDevtoolsBox(ctx, option, highlighted);
       drawPixelText(
         ctx,
         mapSelect.options[index] ?? "",
@@ -1881,7 +1874,7 @@ export function drawAdminPanel(
   // Footer divider + muted hints (with a scroll hint when the grid overflows).
   ctx.fillStyle = COLORS.steel;
   ctx.fillRect(x + 10, y + h - 17, w - 20, 1);
-  const overflows = items.length > rows * ADMIN_PANEL.cols;
+  const overflows = items.length > rows * DEVTOOLS_PANEL.cols;
   const hint = mapSelect.open
     ? "UP/DOWN CHOOSE  ENTER SELECT  ESC CLOSE"
     : overflows
@@ -1937,7 +1930,7 @@ const SKULL_ICON = [
 ];
 
 /** Screen-space rectangle of the game over respawn button (for mouse hit-testing). */
-export function gameOverRespawnRect(): AdminRect {
+export function gameOverRespawnRect(): Rect {
   const { w, h, btnW, btnH } = GAME_OVER_PANEL;
   return {
     x: Math.round((VIEW_W - w) / 2) + Math.round((w - btnW) / 2),

@@ -135,7 +135,7 @@ export const DASH = {
   afterimageLife: 0.18, // s each afterimage takes to fade out
 } as const;
 
-// Admin flight mode: free movement in any direction, ignoring gravity and tiles.
+// Devtools flight mode: free movement in any direction, ignoring gravity and tiles.
 // Attacking cancels flight.
 export const FLIGHT = {
   horizontalSpeedMultiplier: 4, // 4x run speed left/right

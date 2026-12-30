@@ -33,11 +33,11 @@ import {
   drawHud,
   drawCoordOverlay,
   drawCharacterMenu,
-  drawAdminPanel,
-  adminButtonRects,
-  adminMapSelectRect,
-  adminMapOptionRects,
-  clampAdminScroll,
+  drawDevtoolsPanel,
+  devtoolsButtonRects,
+  devtoolsMapSelectRect,
+  devtoolsMapOptionRects,
+  clampDevtoolsScroll,
   drawDamageNumbers,
   drawLevelUpOverlay,
   drawLevelUpWorld,
@@ -215,7 +215,7 @@ async function start(): Promise<void> {
   let showDebug = false;
   let showCoords = false;
   let showMenu = false;
-  let showAdmin = false;
+  let showDevtools = false;
   // Session totals shown on the game over screen (kept across respawns).
   let totalExpEarned = 0;
   let totalDamageDealt = 0;
@@ -235,14 +235,14 @@ async function start(): Promise<void> {
   // a flurry of key presses doesn't skip the screen instantly.
   const GAME_OVER_INPUT_DELAY = 0.3;
   // 0 selects the map dropdown; grid item `i` is selected as `i + 1`.
-  let adminSelected = 0;
-  let adminHover = -1;
-  let adminMapHover = false;
-  let adminScrollRow = 0;
+  let devtoolsSelected = 0;
+  let devtoolsHover = -1;
+  let devtoolsMapHover = false;
+  let devtoolsScrollRow = 0;
   let mapDropdownOpen = false;
   let mapDropdownHighlight = 0;
-  // Add more admin buttons here; they lay out automatically in the two-column grid.
-  const adminItems: { label: string; run: () => void }[] = [
+  // Add more devtools buttons here; they lay out automatically in the two-column grid.
+  const devtoolsItems: { label: string; run: () => void }[] = [
     { label: "LEVEL -1", run: () => player.setLevel(player.level - 1) },
     { label: "LEVEL +1", run: () => player.setLevel(player.level + 1) },
     {
@@ -257,6 +257,7 @@ async function start(): Promise<void> {
       },
       run: () => {
         showCoords = !showCoords;
+        saveNow();
       },
     },
   ];
@@ -312,6 +313,7 @@ async function start(): Promise<void> {
       totalExpEarned,
       totalDamageDealt,
       timePlayed: elapsed,
+      showCoords,
     });
   }
 
@@ -355,6 +357,7 @@ async function start(): Promise<void> {
     totalExpEarned = save.totalExpEarned;
     totalDamageDealt = save.totalDamageDealt;
     elapsed = save.timePlayed;
+    showCoords = save.showCoords;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
 
@@ -407,7 +410,7 @@ async function start(): Promise<void> {
     });
   }
 
-  /** Admin map select: drop the hero at the chosen map's spawn point. */
+  /** Devtools map select: drop the hero at the chosen map's spawn point. */
   function selectMap(targetIndex: number): void {
     const target = LEVELS[targetIndex];
     if (!target) return;
@@ -421,7 +424,7 @@ async function start(): Promise<void> {
     gameOverAge = 0;
     gameOverHover = false;
     showMenu = false;
-    showAdmin = false;
+    showDevtools = false;
     mapDropdownOpen = false;
     jumpLatch = false;
     downLatch = false;
@@ -609,12 +612,12 @@ async function start(): Promise<void> {
       ctx.strokeRect(ccx - 24 + 0.5, ccy - 16 + 0.5, 48 - 1, 32 - 1);
     }
 
-    if (showAdmin) {
-      drawAdminPanel(ctx, player, adminItems, adminSelected, adminHover, adminScrollRow, {
+    if (showDevtools) {
+      drawDevtoolsPanel(ctx, player, devtoolsItems, devtoolsSelected, devtoolsHover, devtoolsScrollRow, {
         options: MAP_NAMES,
         selectedIndex: levelIndex,
-        focused: adminSelected === 0,
-        hovered: adminMapHover,
+        focused: devtoolsSelected === 0,
+        hovered: devtoolsMapHover,
         open: mapDropdownOpen,
         highlightedIndex: mapDropdownHighlight,
       });
@@ -627,8 +630,8 @@ async function start(): Promise<void> {
     const frameTime = Math.min((now - last) / 1000, MAX_FRAME_TIME);
     last = now;
 
-    const adminClick = mouse.clicked;
-    const adminMouseMoved = mouse.moved;
+    const clicked = mouse.clicked;
+    const mouseMoved = mouse.moved;
     mouse.clicked = false;
     mouse.moved = false;
 
@@ -639,7 +642,7 @@ async function start(): Promise<void> {
       gameOverHover = respawnReady && pointInRect(mouse.x, mouse.y, gameOverRespawnRect());
       canvas.style.cursor = gameOverHover ? "pointer" : "default";
       if (respawnReady) {
-        const clickedRespawn = adminClick && gameOverHover;
+        const clickedRespawn = clicked && gameOverHover;
         if (clickedRespawn || input.wasPressed("confirm") || input.wasPressed("reset")) {
           respawnFromGameOver();
         }
@@ -650,39 +653,39 @@ async function start(): Promise<void> {
       return;
     }
 
-    // The character menu (Tab) and admin panel (M) pause the simulation while open.
-    if (input.wasPressed("admin")) {
-      showAdmin = !showAdmin;
+    // The character menu (Tab) and devtools panel (M) pause the simulation while open.
+    if (input.wasPressed("devtools")) {
+      showDevtools = !showDevtools;
       mapDropdownOpen = false;
-      if (showAdmin) showMenu = false;
+      if (showDevtools) showMenu = false;
     }
     if (input.wasPressed("menu")) {
       showMenu = !showMenu;
       mapDropdownOpen = false;
-      if (showMenu) showAdmin = false;
+      if (showMenu) showDevtools = false;
     } else if (input.wasPressed("closeMenu")) {
-      if (showAdmin && mapDropdownOpen) {
+      if (showDevtools && mapDropdownOpen) {
         mapDropdownOpen = false;
       } else {
         showMenu = false;
-        showAdmin = false;
+        showDevtools = false;
       }
     }
     if (input.wasPressed("debug")) showDebug = !showDebug;
 
-    adminHover = -1;
-    adminMapHover = false;
-    if (showAdmin) {
-      const buttons = adminButtonRects(adminItems.length, adminScrollRow);
-      const field = adminMapSelectRect();
-      const optionRects = mapDropdownOpen ? adminMapOptionRects(MAP_NAMES.length) : [];
+    devtoolsHover = -1;
+    devtoolsMapHover = false;
+    if (showDevtools) {
+      const buttons = devtoolsButtonRects(devtoolsItems.length, devtoolsScrollRow);
+      const field = devtoolsMapSelectRect();
+      const optionRects = mapDropdownOpen ? devtoolsMapOptionRects(MAP_NAMES.length) : [];
       const hoveredField = pointInRect(mouse.x, mouse.y, field);
       const hoveredOption = optionRects.findIndex((rect) => pointInRect(mouse.x, mouse.y, rect));
       const hovered = mapDropdownOpen
         ? undefined
         : buttons.find((btn) => pointInRect(mouse.x, mouse.y, btn));
-      adminHover = hovered ? hovered.index : -1;
-      adminMapHover = hoveredField;
+      devtoolsHover = hovered ? hovered.index : -1;
+      devtoolsMapHover = hoveredField;
       canvas.style.cursor = hovered || hoveredField || hoveredOption >= 0 ? "pointer" : "default";
 
       if (mapDropdownOpen) {
@@ -697,11 +700,11 @@ async function start(): Promise<void> {
         }
         // Only follow the mouse when it actually moves, so a resting cursor
         // doesn't override keyboard navigation.
-        if (adminMouseMoved && hoveredOption >= 0) mapDropdownHighlight = hoveredOption;
+        if (mouseMoved && hoveredOption >= 0) mapDropdownHighlight = hoveredOption;
         if (input.wasPressed("confirm")) {
           selectMap(mapDropdownHighlight);
           mapDropdownOpen = false;
-        } else if (adminClick) {
+        } else if (clicked) {
           if (hoveredOption >= 0) {
             selectMap(hoveredOption);
           }
@@ -710,57 +713,57 @@ async function start(): Promise<void> {
       } else {
         // Two-column grid navigation: left/right moves between columns,
         // up/down by rows, and up from the top row returns to the map dropdown.
-        if (adminSelected === 0) {
-          if (input.wasPressed("down") && adminItems.length > 0) adminSelected = 1;
+        if (devtoolsSelected === 0) {
+          if (input.wasPressed("down") && devtoolsItems.length > 0) devtoolsSelected = 1;
         } else {
-          const gridIndex = adminSelected - 1;
+          const gridIndex = devtoolsSelected - 1;
           const col = gridIndex % 2;
-          if (input.wasPressed("left") && col === 1) adminSelected -= 1;
+          if (input.wasPressed("left") && col === 1) devtoolsSelected -= 1;
           if (
             input.wasPressed("right") &&
             col === 0 &&
-            gridIndex + 1 < adminItems.length
+            gridIndex + 1 < devtoolsItems.length
           ) {
-            adminSelected += 1;
+            devtoolsSelected += 1;
           }
           if (input.wasPressed("jump")) {
-            if (gridIndex >= 2) adminSelected -= 2;
-            else adminSelected = 0;
+            if (gridIndex >= 2) devtoolsSelected -= 2;
+            else devtoolsSelected = 0;
           }
-          if (input.wasPressed("down") && gridIndex + 2 < adminItems.length) {
-            adminSelected += 2;
+          if (input.wasPressed("down") && gridIndex + 2 < devtoolsItems.length) {
+            devtoolsSelected += 2;
           }
         }
         let activate = -1;
         if (input.wasPressed("confirm")) {
-          if (adminSelected === 0) {
+          if (devtoolsSelected === 0) {
             mapDropdownOpen = true;
             mapDropdownHighlight = levelIndex;
           } else {
-            activate = adminSelected - 1;
+            activate = devtoolsSelected - 1;
           }
         }
-        if (adminClick && hoveredField) {
-          adminSelected = 0;
+        if (clicked && hoveredField) {
+          devtoolsSelected = 0;
           mapDropdownOpen = true;
           mapDropdownHighlight = levelIndex;
-        } else if (adminClick && hovered) {
-          adminSelected = hovered.index + 1;
+        } else if (clicked && hovered) {
+          devtoolsSelected = hovered.index + 1;
           activate = hovered.index;
         }
-        if (activate >= 0) adminItems[activate]?.run();
+        if (activate >= 0) devtoolsItems[activate]?.run();
       }
-      adminSelected = Math.min(adminSelected, Math.max(0, adminItems.length));
-      adminScrollRow = clampAdminScroll(
-        Math.max(0, adminSelected - 1),
-        adminItems.length,
-        adminScrollRow,
+      devtoolsSelected = Math.min(devtoolsSelected, Math.max(0, devtoolsItems.length));
+      devtoolsScrollRow = clampDevtoolsScroll(
+        Math.max(0, devtoolsSelected - 1),
+        devtoolsItems.length,
+        devtoolsScrollRow,
       );
     } else {
       canvas.style.cursor = "default";
     }
 
-    if (showMenu || showAdmin) {
+    if (showMenu || showDevtools) {
       // Drop buffered edge inputs so closing the menu doesn't trigger old presses.
       acc = 0;
       jumpLatch = false;
@@ -903,7 +906,7 @@ async function start(): Promise<void> {
       // live body pushes the player out so you can't walk through enemies.
       for (const enemy of enemies) {
         if (enemy.isDead) continue;
-        // Admin flight passes freely through enemies without contact damage.
+        // Devtools flight passes freely through enemies without contact damage.
         if (player.isFlying) continue;
         // The charged dash is a momentum strike: it passes through enemies
         // without taking contact damage or getting shoved out of the dash.

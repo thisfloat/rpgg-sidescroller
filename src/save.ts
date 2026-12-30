@@ -15,6 +15,7 @@ export interface SavedGame {
   totalExpEarned: number;
   totalDamageDealt: number;
   timePlayed: number;
+  showCoords: boolean;
 }
 
 const SAVE_KEY = "rpgg-sidescroller.save";
@@ -61,6 +62,8 @@ export function loadSavedGame(): SavedGame | null {
       totalExpEarned: Math.max(0, data.totalExpEarned),
       totalDamageDealt: Math.max(0, data.totalDamageDealt),
       timePlayed: Math.max(0, data.timePlayed),
+      // Older saves predate this option and default to off.
+      showCoords: data.showCoords === true,
     };
   } catch {
     return null;
