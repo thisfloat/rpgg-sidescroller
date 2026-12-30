@@ -33,6 +33,8 @@ import {
   drawCharacterMenu,
   drawAdminPanel,
   adminButtonRects,
+  adminMapSelectRect,
+  adminMapOptionRects,
   clampAdminScroll,
   drawDamageNumbers,
   drawLevelUpOverlay,
@@ -105,8 +107,10 @@ async function start(): Promise<void> {
   const sky = makeSky();
   // Maps never change after load, so pre-render each minimap once.
   const minimaps = LEVELS.map((lvl) => makeMinimap(lvl));
-  let level = LEVELS[0];
-  let minimap = minimaps[0];
+  const MAP_NAMES = LEVELS.map((_, index) => `MAP ${index + 1}`);
+  let levelIndex = 0;
+  let level = LEVELS[levelIndex];
+  let minimap = minimaps[levelIndex];
   const damageNumbers: DamageNumber[] = [];
   const spawnFloatingText = (
     x: number,
@@ -201,9 +205,13 @@ async function start(): Promise<void> {
   let showDebug = false;
   let showMenu = false;
   let showAdmin = false;
+  // 0 selects the map dropdown; grid item `i` is selected as `i + 1`.
   let adminSelected = 0;
   let adminHover = -1;
+  let adminMapHover = false;
   let adminScrollRow = 0;
+  let mapDropdownOpen = false;
+  let mapDropdownHighlight = 0;
   // Add more admin buttons here; they lay out automatically in the two-column grid.
   const adminItems: { label: string; run: () => void }[] = [
     { label: "LEVEL -1", run: () => player.setLevel(player.level - 1) },
@@ -215,14 +223,17 @@ async function start(): Promise<void> {
       run: () => player.toggleFlight(),
     },
   ];
-  const mouse = { x: -1, y: -1, clicked: false };
+  const mouse = { x: -1, y: -1, clicked: false, moved: false };
   const updateMouse = (e: MouseEvent): void => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     mouse.x = ((e.clientX - rect.left) / rect.width) * VIEW_W;
     mouse.y = ((e.clientY - rect.top) / rect.height) * VIEW_H;
   };
-  canvas.addEventListener("pointermove", updateMouse);
+  canvas.addEventListener("pointermove", (e) => {
+    updateMouse(e);
+    mouse.moved = true;
+  });
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     updateMouse(e);
@@ -268,14 +279,20 @@ async function start(): Promise<void> {
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
 
-  /** Warps the hero through `portal`, keeping their stats and gear. */
-  function warpTo(portal: Portal): void {
-    const target = LEVELS[portal.targetLevel];
+  /** Moves the hero into another map, keeping their stats and gear. */
+  function enterLevel(
+    targetIndex: number,
+    x: number,
+    y: number,
+    options: { facing?: -1 | 1; warpLocked?: boolean; warpFlash?: number } = {},
+  ): void {
+    const target = LEVELS[targetIndex];
     if (!target) return;
+    levelIndex = targetIndex;
     level = target;
-    minimap = minimaps[portal.targetLevel] ?? makeMinimap(target);
-    player.teleport(portal.targetX, portal.targetY);
-    player.facing = portal.targetX > level.pixelWidth / 2 ? -1 : 1;
+    minimap = minimaps[targetIndex] ?? makeMinimap(target);
+    player.teleport(x, y);
+    player.facing = options.facing ?? 1;
     resetEnemies();
     orbs.length = 0;
     damageNumbers.length = 0;
@@ -283,9 +300,27 @@ async function start(): Promise<void> {
     chargeCarried.length = 0;
     shakeTime = 0;
     hitLagTime = 0;
-    warpFlash = WARP_FLASH_TIME;
-    warpLocked = true;
+    warpFlash = options.warpFlash ?? 0;
+    warpLocked = options.warpLocked ?? false;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
+  }
+
+  /** Warps the hero through `portal`, keeping their stats and gear. */
+  function warpTo(portal: Portal): void {
+    const target = LEVELS[portal.targetLevel];
+    if (!target) return;
+    enterLevel(portal.targetLevel, portal.targetX, portal.targetY, {
+      facing: portal.targetX > target.pixelWidth / 2 ? -1 : 1,
+      warpLocked: true,
+      warpFlash: WARP_FLASH_TIME,
+    });
+  }
+
+  /** Admin map select: drop the hero at the chosen map's spawn point. */
+  function selectMap(targetIndex: number): void {
+    const target = LEVELS[targetIndex];
+    if (!target) return;
+    enterLevel(targetIndex, target.spawn.x, target.spawn.y);
   }
 
   restart();
@@ -427,7 +462,14 @@ async function start(): Promise<void> {
     }
 
     if (showAdmin) {
-      drawAdminPanel(ctx, player, adminItems, adminSelected, adminHover, adminScrollRow);
+      drawAdminPanel(ctx, player, adminItems, adminSelected, adminHover, adminScrollRow, {
+        options: MAP_NAMES,
+        selectedIndex: levelIndex,
+        focused: adminSelected === 0,
+        hovered: adminMapHover,
+        open: mapDropdownOpen,
+        highlightedIndex: mapDropdownHighlight,
+      });
     } else if (showMenu) drawCharacterMenu(ctx, player);
   }
 
@@ -436,56 +478,121 @@ async function start(): Promise<void> {
     last = now;
 
     const adminClick = mouse.clicked;
+    const adminMouseMoved = mouse.moved;
     mouse.clicked = false;
+    mouse.moved = false;
 
     // The character menu (Tab) and admin panel (M) pause the simulation while open.
     if (input.wasPressed("admin")) {
       showAdmin = !showAdmin;
+      mapDropdownOpen = false;
       if (showAdmin) showMenu = false;
     }
     if (input.wasPressed("menu")) {
       showMenu = !showMenu;
+      mapDropdownOpen = false;
       if (showMenu) showAdmin = false;
     } else if (input.wasPressed("closeMenu")) {
-      showMenu = false;
-      showAdmin = false;
+      if (showAdmin && mapDropdownOpen) {
+        mapDropdownOpen = false;
+      } else {
+        showMenu = false;
+        showAdmin = false;
+      }
     }
     if (input.wasPressed("debug")) showDebug = !showDebug;
 
     adminHover = -1;
+    adminMapHover = false;
     if (showAdmin) {
       const buttons = adminButtonRects(adminItems.length, adminScrollRow);
-      const hovered = buttons.find(
-        (btn) =>
-          mouse.x >= btn.x &&
-          mouse.x < btn.x + btn.w &&
-          mouse.y >= btn.y &&
-          mouse.y < btn.y + btn.h,
-      );
+      const field = adminMapSelectRect();
+      const optionRects = mapDropdownOpen ? adminMapOptionRects(MAP_NAMES.length) : [];
+      const inside = (rect: { x: number; y: number; w: number; h: number }): boolean =>
+        mouse.x >= rect.x &&
+        mouse.x < rect.x + rect.w &&
+        mouse.y >= rect.y &&
+        mouse.y < rect.y + rect.h;
+      const hoveredField = inside(field);
+      const hoveredOption = optionRects.findIndex((rect) => inside(rect));
+      const hovered = mapDropdownOpen
+        ? undefined
+        : buttons.find((btn) => inside(btn));
       adminHover = hovered ? hovered.index : -1;
-      canvas.style.cursor = hovered ? "pointer" : "default";
-      // Two-column navigation: left/right moves between columns, up/down by rows.
-      if (input.wasPressed("left") && adminSelected % 2 === 1) adminSelected -= 1;
-      if (
-        input.wasPressed("right") &&
-        adminSelected % 2 === 0 &&
-        adminSelected + 1 < adminItems.length
-      ) {
-        adminSelected += 1;
+      adminMapHover = hoveredField;
+      canvas.style.cursor = hovered || hoveredField || hoveredOption >= 0 ? "pointer" : "default";
+
+      if (mapDropdownOpen) {
+        // While the map list is expanded, up/down moves the highlight and
+        // Enter/Space (or a click) picks a map; Esc closes just the list.
+        if (input.wasPressed("jump")) {
+          mapDropdownHighlight =
+            (mapDropdownHighlight - 1 + MAP_NAMES.length) % MAP_NAMES.length;
+        }
+        if (input.wasPressed("down")) {
+          mapDropdownHighlight = (mapDropdownHighlight + 1) % MAP_NAMES.length;
+        }
+        // Only follow the mouse when it actually moves, so a resting cursor
+        // doesn't override keyboard navigation.
+        if (adminMouseMoved && hoveredOption >= 0) mapDropdownHighlight = hoveredOption;
+        if (input.wasPressed("confirm")) {
+          selectMap(mapDropdownHighlight);
+          mapDropdownOpen = false;
+        } else if (adminClick) {
+          if (hoveredOption >= 0) {
+            selectMap(hoveredOption);
+          }
+          mapDropdownOpen = false;
+        }
+      } else {
+        // Two-column grid navigation: left/right moves between columns,
+        // up/down by rows, and up from the top row returns to the map dropdown.
+        if (adminSelected === 0) {
+          if (input.wasPressed("down") && adminItems.length > 0) adminSelected = 1;
+        } else {
+          const gridIndex = adminSelected - 1;
+          const col = gridIndex % 2;
+          if (input.wasPressed("left") && col === 1) adminSelected -= 1;
+          if (
+            input.wasPressed("right") &&
+            col === 0 &&
+            gridIndex + 1 < adminItems.length
+          ) {
+            adminSelected += 1;
+          }
+          if (input.wasPressed("jump")) {
+            if (gridIndex >= 2) adminSelected -= 2;
+            else adminSelected = 0;
+          }
+          if (input.wasPressed("down") && gridIndex + 2 < adminItems.length) {
+            adminSelected += 2;
+          }
+        }
+        let activate = -1;
+        if (input.wasPressed("confirm")) {
+          if (adminSelected === 0) {
+            mapDropdownOpen = true;
+            mapDropdownHighlight = levelIndex;
+          } else {
+            activate = adminSelected - 1;
+          }
+        }
+        if (adminClick && hoveredField) {
+          adminSelected = 0;
+          mapDropdownOpen = true;
+          mapDropdownHighlight = levelIndex;
+        } else if (adminClick && hovered) {
+          adminSelected = hovered.index + 1;
+          activate = hovered.index;
+        }
+        if (activate >= 0) adminItems[activate]?.run();
       }
-      if (input.wasPressed("jump") && adminSelected >= 2) adminSelected -= 2;
-      if (input.wasPressed("down") && adminSelected + 2 < adminItems.length) {
-        adminSelected += 2;
-      }
-      let activate = -1;
-      if (input.wasPressed("confirm")) activate = adminSelected;
-      if (adminClick && hovered) {
-        adminSelected = hovered.index;
-        activate = hovered.index;
-      }
-      if (activate >= 0) adminItems[activate]?.run();
-      adminSelected = Math.min(adminSelected, Math.max(0, adminItems.length - 1));
-      adminScrollRow = clampAdminScroll(adminSelected, adminItems.length, adminScrollRow);
+      adminSelected = Math.min(adminSelected, Math.max(0, adminItems.length));
+      adminScrollRow = clampAdminScroll(
+        Math.max(0, adminSelected - 1),
+        adminItems.length,
+        adminScrollRow,
+      );
     } else {
       canvas.style.cursor = "default";
     }

@@ -1619,14 +1619,15 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
 
 // ------------------------------------------------------------ admin panel ---
 
-/** Layout for the two-column admin item grid. */
+/** Layout for the admin panel: a full-width map dropdown above a two-column item grid. */
 const ADMIN_PANEL = {
   w: 272,
-  h: 156,
+  h: 174,
   cols: 2,
   rows: 7,
   padX: 10,
-  gridTop: 24,
+  dropdownTop: 24,
+  gridTop: 43,
   btnH: 13,
   colGap: 6,
   rowGap: 3,
@@ -1635,13 +1636,54 @@ const ADMIN_PANEL = {
 /** Number of item slots visible at once (two columns x seven rows). */
 export const ADMIN_VISIBLE_ITEMS = ADMIN_PANEL.cols * ADMIN_PANEL.rows;
 
-export interface AdminButtonRect {
-  /** Zero-based item index in the full admin item list. */
-  index: number;
+export interface AdminRect {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+export interface AdminButtonRect extends AdminRect {
+  /** Zero-based item index in the full admin item list. */
+  index: number;
+}
+
+export interface AdminMapSelectState {
+  /** Map labels in selection order. */
+  options: readonly string[];
+  /** Index of the currently active map. */
+  selectedIndex: number;
+  /** True while the dropdown field is the keyboard-selected control. */
+  focused: boolean;
+  /** True while the mouse hovers the closed dropdown field. */
+  hovered: boolean;
+  /** True while the option list is expanded. */
+  open: boolean;
+  /** Index of the highlighted option while open. */
+  highlightedIndex: number;
+}
+
+/** Screen-space rectangle of the map select dropdown field. */
+export function adminMapSelectRect(): AdminRect {
+  const { w, h, padX, dropdownTop, btnH } = ADMIN_PANEL;
+  return {
+    x: Math.round((VIEW_W - w) / 2) + padX,
+    y: Math.round((VIEW_H - h) / 2) + dropdownTop,
+    w: w - padX * 2,
+    h: btnH,
+  };
+}
+
+/** Screen-space rectangles of the expanded map options, listed below the field. */
+export function adminMapOptionRects(optionCount: number): AdminRect[] {
+  const field = adminMapSelectRect();
+  const gap = 2;
+  return Array.from({ length: optionCount }, (_, index) => ({
+    x: field.x,
+    y: field.y + field.h + gap + index * field.h,
+    w: field.w,
+    h: field.h,
+  }));
 }
 
 /** Screen-space rectangles of the visible admin buttons (for mouse hit-testing). */
@@ -1688,7 +1730,24 @@ export function clampAdminScroll(
   return Math.min(Math.max(0, scroll), maxScroll);
 }
 
-/** Draws the M admin panel over a dimmed paused game with compact two-column items. */
+/** Draws an admin control box: dark fill with a 1px pixel border. */
+function drawAdminBox(ctx: CanvasRenderingContext2D, rect: AdminRect, active: boolean): void {
+  const right = rect.x + rect.w - 1;
+  const bottom = rect.y + rect.h - 1;
+  ctx.fillStyle = active ? COLORS.steel : COLORS.ink;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.fillStyle = active ? COLORS.mist : COLORS.steel;
+  ctx.fillRect(rect.x, rect.y, rect.w, 1);
+  ctx.fillRect(rect.x, bottom, rect.w, 1);
+  ctx.fillRect(rect.x, rect.y, 1, rect.h);
+  ctx.fillRect(right, rect.y, 1, rect.h);
+}
+
+/**
+ * Draws the M admin panel over a dimmed paused game: a map select dropdown on
+ * top and compact two-column items below. `selectedIndex` is 0 for the map
+ * dropdown and `itemIndex + 1` for grid items.
+ */
 export function drawAdminPanel(
   ctx: CanvasRenderingContext2D,
   player: Player,
@@ -1696,6 +1755,7 @@ export function drawAdminPanel(
   selectedIndex: number,
   hoverIndex: number,
   scrollRow: number,
+  mapSelect: AdminMapSelectState,
 ): void {
   ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1729,16 +1789,31 @@ export function drawAdminPanel(
   ctx.fillStyle = COLORS.steel;
   ctx.fillRect(x + 10, y + 18, w - 20, 1);
 
+  // Full-width map select dropdown field.
+  const field = adminMapSelectRect();
+  const fieldActive = mapSelect.focused || mapSelect.hovered || mapSelect.open;
+  drawAdminBox(ctx, field, fieldActive);
+  const mapLabel = mapSelect.options[mapSelect.selectedIndex] ?? "MAP";
+  drawPixelText(
+    ctx,
+    mapLabel,
+    field.x + 5,
+    field.y + Math.round((field.h - 5) / 2),
+    fieldActive ? COLORS.white : COLORS.mist,
+    COLORS.ink,
+  );
+  // Small down-caret on the right side of the field.
+  const caretX = field.x + field.w - 11;
+  const caretY = field.y + Math.round(field.h / 2) - 1;
+  ctx.fillStyle = fieldActive ? COLORS.white : COLORS.mist;
+  ctx.fillRect(caretX, caretY, 5, 1);
+  ctx.fillRect(caretX + 1, caretY + 1, 3, 1);
+  ctx.fillRect(caretX + 2, caretY + 2, 1, 1);
+
   // Compact two-column item grid (scrolled by row when there are many items).
   adminButtonRects(items.length, scrollRow).forEach((btn) => {
-    const active = btn.index === selectedIndex || btn.index === hoverIndex;
-    ctx.fillStyle = active ? COLORS.steel : COLORS.ink;
-    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
-    ctx.fillStyle = active ? COLORS.mist : COLORS.steel;
-    ctx.fillRect(btn.x, btn.y, btn.w, 1);
-    ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
-    ctx.fillRect(btn.x, btn.y, 1, btn.h);
-    ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
+    const active = btn.index + 1 === selectedIndex || btn.index === hoverIndex;
+    drawAdminBox(ctx, btn, active);
     const label = items[btn.index]?.label ?? "";
     drawPixelText(
       ctx,
@@ -1750,13 +1825,44 @@ export function drawAdminPanel(
     );
   });
 
+  // Expanded map options overlay the grid below the field so they stay legible.
+  if (mapSelect.open) {
+    const options = adminMapOptionRects(mapSelect.options.length);
+    const firstOption = options[0];
+    if (firstOption) {
+      const lastOption = options[options.length - 1];
+      ctx.fillStyle = COLORS.ink;
+      ctx.fillRect(
+        firstOption.x - 1,
+        firstOption.y - 1,
+        field.w + 2,
+        lastOption.y + lastOption.h - firstOption.y + 2,
+      );
+    }
+    options.forEach((option, index) => {
+      const highlighted = index === mapSelect.highlightedIndex;
+      const current = index === mapSelect.selectedIndex;
+      drawAdminBox(ctx, option, highlighted);
+      drawPixelText(
+        ctx,
+        mapSelect.options[index] ?? "",
+        option.x + 5,
+        option.y + Math.round((option.h - 5) / 2),
+        highlighted ? COLORS.white : current ? COLORS.gold : COLORS.mist,
+        COLORS.ink,
+      );
+    });
+  }
+
   // Footer divider + muted hints (with a scroll hint when the grid overflows).
   ctx.fillStyle = COLORS.steel;
   ctx.fillRect(x + 10, y + h - 17, w - 20, 1);
   const overflows = items.length > rows * ADMIN_PANEL.cols;
-  const hint = overflows
-    ? "ENTER APPLY  UP/DOWN SCROLL  M/ESC CLOSE"
-    : "ENTER/CLICK APPLY  M/ESC CLOSE";
+  const hint = mapSelect.open
+    ? "UP/DOWN CHOOSE  ENTER SELECT  ESC CLOSE"
+    : overflows
+      ? "ENTER APPLY  UP/DOWN SCROLL  M/ESC CLOSE"
+      : "ENTER/CLICK APPLY  M/ESC CLOSE";
   drawPixelText(
     ctx,
     hint,
