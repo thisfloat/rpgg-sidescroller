@@ -765,6 +765,34 @@ export function drawEnemies(
     const dy = Math.round(enemy.y) - activeSheet.frameHeight;
     drawAnimation(ctx, activeSheet, anim, t, dx, dy, enemy.facing === -1);
   }
+
+  // Overlays above every enemy (drawn in a second pass so sprites never cover them).
+  for (const enemy of enemies) {
+    if (enemy.isDead) continue;
+    const cx = Math.round(enemy.x);
+    const top = Math.round(enemy.y) - sheet.frameHeight;
+
+    // Level label above the head, e.g. "LV 1".
+    const levelText = `LV ${enemy.level}`;
+    const levelX = Math.round(cx - pixelTextWidth(levelText) / 2);
+    const levelY = top - 10;
+    drawPixelText(ctx, levelText, levelX, levelY, COLORS.gold, COLORS.ink);
+
+    // Thin red health bar, only once the enemy has taken damage.
+    if (enemy.health < enemy.maxHealth) {
+      const ratio = Math.min(1, Math.max(0, enemy.health / enemy.maxHealth));
+      const barW = 12;
+      const barX = Math.round(cx - barW / 2);
+      const barY = top - 3;
+      // Drop shadow only (no frame or track).
+      ctx.fillStyle = COLORS.ink;
+      ctx.fillRect(barX + 1, barY + 1, barW, 1);
+      // Keep at least 1px of red visible while the enemy is still alive.
+      const fillW = Math.max(1, Math.round(barW * ratio));
+      ctx.fillStyle = COLORS.wine;
+      ctx.fillRect(barX, barY, fillW, 1);
+    }
+  }
 }
 
 // ------------------------------------------------------------- exp pickups ---

@@ -26,6 +26,9 @@ export class Mushroom {
   facing: 1 | -1 = -1;
   onGround = false;
   state: MushroomState = "walk";
+  /** Displayed enemy level above its head. */
+  level = 1;
+  maxHealth: number = MUSHROOM.health;
   health: number = MUSHROOM.health;
   /** Time since spawn/hurt, drives animation. */
   animTime = 0;
@@ -90,7 +93,7 @@ export class Mushroom {
     this.facing = -1;
     this.onGround = false;
     this.state = "walk";
-    this.health = MUSHROOM.health;
+    this.health = this.maxHealth;
     this.animTime = 0;
     this.deadTimer = 0;
     this.flashTimer = 0;
