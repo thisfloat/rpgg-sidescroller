@@ -1015,7 +1015,47 @@ const GLYPHS: Record<string, string[]> = {
   X: ["101", "101", "010", "101", "101"],
   Y: ["101", "101", "010", "010", "010"],
   Z: ["111", "001", "010", "100", "111"],
+  k: ["100", "101", "110", "101", "101"],
+  m: ["101", "111", "111", "101", "101"],
+  b: ["100", "100", "110", "101", "110"],
+  t: ["010", "111", "010", "010", "011"],
 };
+
+const EXP_UNITS = [
+  { threshold: 1_000_000_000_000, divisor: 1_000_000_000_000, suffix: "t", padSingleDigit: true },
+  { threshold: 1_000_000_000, divisor: 1_000_000_000, suffix: "b", padSingleDigit: true },
+  { threshold: 1_000_000, divisor: 1_000_000, suffix: "m", padSingleDigit: true },
+  { threshold: 10_000, divisor: 1_000, suffix: "k", padSingleDigit: false },
+] as const;
+
+/**
+ * Formats an EXP number for display using at most four digits, truncating
+ * (never rounding). Exact values are kept below 10,000; larger values use
+ * k/m/b/t with the decimal placed as needed. Once m/b/t is reached, values
+ * below 10 of that unit keep three decimals (1.000m, 1.000b, 1.000t);
+ * higher values omit trailing zeros.
+ */
+export function formatExp(value: number): string {
+  const n = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  for (const unit of EXP_UNITS) {
+    if (n < unit.threshold) continue;
+    const whole = Math.floor(n / unit.divisor);
+    // 1m-9.999m, 1b-9.999b and 1t-9.999t always show four digits (1.000m).
+    const padSingleDigit = unit.padSingleDigit && n < unit.divisor * 10;
+    const places = padSingleDigit ? 3 : Math.max(0, 4 - String(whole).length);
+    if (places === 0) return `${whole}${unit.suffix}`;
+    // Work in integers so truncation is exact (e.g. 10,199 -> 10.19k).
+    const factor = 10 ** places;
+    const scaled = Math.floor(n / (unit.divisor / factor));
+    const truncatedWhole = Math.floor(scaled / factor);
+    const fraction = scaled % factor;
+    if (fraction === 0 && !padSingleDigit) return `${truncatedWhole}${unit.suffix}`;
+    let fractionText = String(fraction).padStart(places, "0");
+    if (!padSingleDigit) fractionText = fractionText.replace(/0+$/, "");
+    return `${truncatedWhole}.${fractionText}${unit.suffix}`;
+  }
+  return `${n}`;
+}
 
 function pixelTextWidth(text: string, scale = 1): number {
   return (text.length * 4 - 1) * scale;
@@ -1267,7 +1307,7 @@ export function drawHud(
     ctx.fillStyle = `rgba(244, 244, 244, ${0.8 * flash})`;
     ctx.fillRect(x + 1, expY + 1, expBarW - 2, expBarH - 2);
   }
-  const expText = `${exp}/${maxExp}`;
+  const expText = `${formatExp(exp)}/${formatExp(maxExp)}`;
   drawPixelTextOutlined(
     ctx,
     expText,
@@ -1540,7 +1580,7 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
     { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
     { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },
     { label: "MANA", value: `${mana}/${maxMana}`, color: COLORS.sky },
-    { label: "EXP", value: `${exp}/${maxExp}`, color: COLORS.gold },
+    { label: "EXP", value: `${formatExp(exp)}/${formatExp(maxExp)}`, color: COLORS.gold },
     {
       label: "SWORD DAMAGE",
       value: ATTACK.combo
@@ -1793,18 +1833,22 @@ export function drawDevtoolsPanel(
   ctx.fillStyle = COLORS.night;
   ctx.fillRect(x, y, w, h);
 
-  // Small muted header: title on the left, live level stats on the right.
-  drawPixelText(ctx, "DEVTOOLS", x + 10, y + 8, COLORS.slate);
+  // Small muted two-line header: title + live EXP above the level stats.
+  drawPixelText(ctx, "DEVTOOLS", x + 10, y + 6, COLORS.slate);
   const hp = Math.max(0, Math.round(player.health));
   const maxHp = Math.max(1, Math.round(player.maxHealth));
   const mana = Math.max(0, Math.round(player.mana));
   const maxMana = Math.max(1, Math.round(player.maxMana));
+  const exp = Math.max(0, Math.round(player.exp));
+  const maxExp = Math.max(1, player.expToNextLevel);
+  const expStats = `EXP ${formatExp(exp)}/${formatExp(maxExp)}`;
+  drawPixelText(ctx, expStats, x + w - 10 - pixelTextWidth(expStats), y + 6, COLORS.gold);
   const stats = `LV ${player.level}  HP ${hp}/${maxHp}  MANA ${mana}/${maxMana}  DMG ${player.baseAttackDamage}`;
-  drawPixelText(ctx, stats, x + w - 10 - pixelTextWidth(stats), y + 8, COLORS.mist);
+  drawPixelText(ctx, stats, x + w - 10 - pixelTextWidth(stats), y + 13, COLORS.mist);
 
   // Header divider.
   ctx.fillStyle = COLORS.steel;
-  ctx.fillRect(x + 10, y + 18, w - 20, 1);
+  ctx.fillRect(x + 10, y + 21, w - 20, 1);
 
   // Full-width map select dropdown field.
   const field = devtoolsMapSelectRect();
