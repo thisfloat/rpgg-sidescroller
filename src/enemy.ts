@@ -186,10 +186,12 @@ export class Mushroom {
     }
 
     if (this.state === "hurt") {
-      this.hurtTimer -= dt;
+      this.hurtTimer = Math.max(0, this.hurtTimer - dt);
       this.vx = approach(this.vx, 0, 260 * dt);
-      if (this.hurtTimer <= 0) {
-        this.hurtTimer = 0;
+      // Stay in control-less hurt state until the knockback slide has fully
+      // played out, otherwise switching to "walk" mid-flight snaps the enemy
+      // back toward the attacker while it is still being flung away.
+      if (this.hurtTimer <= 0 && this.onGround && Math.abs(this.vx) <= 1) {
         this.state = "walk";
       }
     } else if (this.state === "idle") {
