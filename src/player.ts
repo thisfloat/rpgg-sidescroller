@@ -58,6 +58,8 @@ export interface ChargedDashWake {
   endedAge: number | null;
   /** Seconds the corridor lingers after the dash ends. */
   life: number;
+  /** True if this wake came from the stronger post-finisher charged attack. */
+  strong: boolean;
 }
 
 const EPS = 1e-4;
@@ -101,6 +103,10 @@ export class Player {
   attackId = 0;
   /** Seconds the attack button has been held for a charged dash attack (0 when not charging). */
   chargeTimer = 0;
+  /** True while charging / dashing the stronger charged attack unlocked after combo hit 3. */
+  strongCharge = false;
+  /** Seconds left in the window after combo hit 3 where a press starts a strong charge. */
+  strongChargeWindowTimer = 0;
   /** Seconds elapsed in the current charged dash attack (0 when not charged-dashing). */
   chargedDashTime = 0;
   /** Increments each time an attack press tries to charge without enough mana. */
@@ -186,19 +192,48 @@ export class Player {
     return this.charging;
   }
 
+  /** True while building the stronger charged attack unlocked shortly after combo hit 3. */
+  get isStrongCharging(): boolean {
+    return this.charging && this.strongCharge;
+  }
+
+  /** True while the stronger charged dash attack is travelling forward. */
+  get isStrongChargedDash(): boolean {
+    return this.chargedDashing && this.strongCharge;
+  }
+
+  /** True during the window (including hit 3 itself) where a press starts a strong charge. */
+  get isStrongChargeWindow(): boolean {
+    return (
+      this.strongChargeWindowTimer > 0 ||
+      (this.attacking && this.comboStep === this.comboLength - 1)
+    );
+  }
+
+  /** Charge time for the type currently being built (normal = 1.5x, strong = 0.5x base). */
+  get chargeDuration(): number {
+    const multiplier = this.strongCharge
+      ? CHARGE_ATTACK.strongChargeTimeMultiplier
+      : CHARGE_ATTACK.normalChargeTimeMultiplier;
+    return CHARGE_ATTACK.chargeTime * multiplier;
+  }
+
   /** True once the hold has lasted long enough to show the charge animation. */
   get isChargeVisible(): boolean {
-    return this.charging && this.chargeTimer >= CHARGE_ATTACK.chargeAnimDelay;
+    const delay = this.strongCharge
+      ? CHARGE_ATTACK.strongChargeAnimDelay
+      : CHARGE_ATTACK.chargeAnimDelay;
+    return this.charging && this.chargeTimer >= delay;
   }
 
   /** Charge progress from 0 to 1. */
   get chargeRatio(): number {
-    return Math.min(1, this.chargeTimer / CHARGE_ATTACK.chargeTime);
+    return Math.min(1, this.chargeTimer / this.chargeDuration);
   }
 
   /** True once the charge is full and the charged dash is about to fire. */
   get isChargeReady(): boolean {
-    return this.charging && this.chargeTimer >= CHARGE_ATTACK.chargeTime;
+    return this.charging && this.chargeTimer >= this.chargeDuration;
   }
 
   /** True while the charged dash attack is travelling forward. */
@@ -219,7 +254,10 @@ export class Player {
   /** Damage dealt by the current attack, floored to a whole number. */
   get attackDamage(): number {
     if (this.chargedDashing) {
-      return Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier);
+      const multiplier = this.strongCharge
+        ? CHARGE_ATTACK.strongDamageMultiplier
+        : CHARGE_ATTACK.damageMultiplier;
+      return Math.floor(ATTACK.damage * multiplier);
     }
     return Math.floor(ATTACK.damage * this.attackDef.damageMultiplier);
   }
@@ -272,6 +310,8 @@ export class Player {
     this.attackTime = 0;
     this.comboStep = 0;
     this.chargeTimer = 0;
+    this.strongCharge = false;
+    this.strongChargeWindowTimer = 0;
     this.chargedDashTime = 0;
     this.noManaFlashTimer = 0;
     this.manaGainFlashTimer = 0;
@@ -397,6 +437,8 @@ export class Player {
     this.lungeTimer = 0;
     this.charging = false;
     this.chargeTimer = 0;
+    this.strongCharge = false;
+    this.strongChargeWindowTimer = 0;
     this.chargedDashing = false;
     this.chargedDashTime = 0;
     this.finishChargedWake();
@@ -417,6 +459,7 @@ export class Player {
     this.lungeTimer = Math.max(0, this.lungeTimer - dt);
     this.noManaFlashTimer = Math.max(0, this.noManaFlashTimer - dt);
     this.manaGainFlashTimer = Math.max(0, this.manaGainFlashTimer - dt);
+    this.strongChargeWindowTimer = Math.max(0, this.strongChargeWindowTimer - dt);
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
@@ -457,6 +500,7 @@ export class Player {
       if (this.mana >= CHARGE_ATTACK.manaCost) {
         this.charging = true;
         this.chargeTimer = 0;
+        this.strongCharge = this.isStrongChargeWindow;
         this.noManaHolding = false;
         this.noManaHoldTimer = 0;
       } else {
@@ -484,8 +528,9 @@ export class Player {
       if (!controllable || !input.attackHeld) {
         this.cancelCharge();
       } else {
-        this.chargeTimer = Math.min(CHARGE_ATTACK.chargeTime, this.chargeTimer + dt);
-        if (this.chargeTimer >= CHARGE_ATTACK.chargeTime && !this.dashing) {
+        const chargeDuration = this.chargeDuration;
+        this.chargeTimer = Math.min(chargeDuration, this.chargeTimer + dt);
+        if (this.chargeTimer >= chargeDuration && !this.dashing) {
           if (this.mana >= CHARGE_ATTACK.manaCost) {
             this.mana -= CHARGE_ATTACK.manaCost;
             this.startChargedDash(dir);
@@ -528,6 +573,8 @@ export class Player {
           this.comboStep = 0;
           this.comboResetTimer = 0;
           this.attackRestartDelay = ATTACK.restartDelay;
+          // Briefly after hit 3, pressing/holding attack activates the strong charge.
+          this.strongChargeWindowTimer = CHARGE_ATTACK.strongChargeWindow;
         } else if (this.attackBuffer > 0) {
           this.startAttack(this.comboStep + 1);
         } else {
@@ -709,6 +756,7 @@ export class Player {
     this.attackBuffer = 0;
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
+    if (step !== this.comboLength - 1) this.strongChargeWindowTimer = 0;
     this.lungeTimer = this.attackDef.lungeTime;
   }
 
@@ -720,6 +768,7 @@ export class Player {
     this.attackBuffer = 0;
     this.comboResetTimer = 0;
     this.attackRestartDelay = 0;
+    this.strongChargeWindowTimer = 0;
     this.lungeTimer = 0;
     this.cancelCharge();
   }
@@ -727,13 +776,16 @@ export class Player {
   private cancelCharge(): void {
     this.charging = false;
     this.chargeTimer = 0;
+    this.strongCharge = false;
   }
 
   /** Fire a full charge as a forward dash strike aimed toward `dir` / facing. */
   private startChargedDash(dir: number): void {
+    const strong = this.strongCharge;
     // The charged dash replaces any normal swing/combo in progress.
     this.cancelAttack();
     this.chargedDashing = true;
+    this.strongCharge = strong;
     this.chargedDashTime = 0;
     this.attackId += 1;
     if (dir !== 0) this.facing = dir > 0 ? 1 : -1;
@@ -749,6 +801,7 @@ export class Player {
       age: 0,
       endedAge: null,
       life: CHARGE_ATTACK.wakeLife,
+      strong,
     };
     this.chargedDashWakes.push(wake);
     this.currentChargedWake = wake;
@@ -766,6 +819,7 @@ export class Player {
   private endChargedDash(): void {
     this.chargedDashing = false;
     this.chargedDashTime = 0;
+    this.strongCharge = false;
     this.finishChargedWake();
     // Like the normal dash, bleed the burst down into a run instead of stopping dead.
     if (this.vx !== 0) this.vx = this.chargedDashDir * PHYSICS.runSpeed;
@@ -776,6 +830,7 @@ export class Player {
     // A dash cancels any sword swing/charge in progress, dropping the combo.
     this.cancelAttack();
     this.chargedDashing = false;
+    this.strongCharge = false;
     this.chargedDashTime = 0;
     this.finishChargedWake();
     this.dashing = true;

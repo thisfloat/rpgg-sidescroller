@@ -208,7 +208,18 @@ async function start(): Promise<void> {
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
     drawChargedWake(ctx, player);
-    drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies);
+    const respawnPreviews = enemySlots
+      .filter((slot) => slot.respawnIn !== null && slot.respawnIn <= MUSHROOM.respawnBlinkTime)
+      .map((slot) => {
+        const blinkElapsed = MUSHROOM.respawnBlinkTime - slot.respawnIn!;
+        return {
+          x: slot.x,
+          y: slot.y,
+          animTime: blinkElapsed,
+          visible: Math.floor(blinkElapsed / MUSHROOM.respawnBlinkInterval) % 2 === 0,
+        };
+      });
+    drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies, respawnPreviews);
     drawExpOrbs(ctx, orbs);
 
     // The sprite frame is bottom-center anchored to the hitbox.

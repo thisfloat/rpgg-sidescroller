@@ -85,14 +85,21 @@ export const ATTACK = {
 } as const;
 
 // Charged dash attack: hold the attack button until the charge is full and the
-// gravity-free dash strike fires automatically for 300% base sword damage.
+// gravity-free dash strike fires automatically. A normal charge takes 1.5x the
+// base time and deals 300% damage; right after combo hit 3 a short window lets
+// you start a strong charge that takes 0.5x the base time and deals 500% damage.
 export const CHARGE_ATTACK = {
-  chargeTime: 0.6, // s the attack button must be held before the dash fires
-  chargeAnimDelay: 0.2, // s of holding before the charge sparks appear (hides them on normal taps)
+  chargeTime: 0.6, // base s the attack button must be held before the dash fires
+  normalChargeTimeMultiplier: 1.5, // normal charged attack charge time = 1.5x base (0.9 s)
+  strongChargeTimeMultiplier: 0.5, // strong post-finisher charge time = 0.5x base (0.3 s)
+  strongChargeWindow: 0.6, // s after combo hit 3 ends where a press starts a strong charge
+  chargeAnimDelay: 0.2, // s of holding before normal charge sparks appear (hides them on normal taps)
+  strongChargeAnimDelay: 0.1, // s of holding before strong charge sparks appear
   manaCost: 25, // mana spent when the charged dash fires; needs this much to start charging
   noManaDelay: 0.2, // s the attack button must be held before a denied charge shows feedback
   noManaFlashTime: 0.45, // s the "NO MANA" popup and HUD mana-bar flash last after a denied charge
-  damageMultiplier: 3, // 300% of ATTACK.damage, floored to a whole number
+  damageMultiplier: 3, // normal charged dash: 300% of ATTACK.damage, floored to a whole number
+  strongDamageMultiplier: 5, // strong charged dash: 500% of ATTACK.damage, floored to a whole number
   dashDuration: 0.18, // s of forward travel once the dash fires
   dashSpeed: 133, // px/s while charged-dashing -> ~24 px total (1.5 tiles)
   activeStart: 0.01, // s from dash start when the blade starts hitting
@@ -236,7 +243,9 @@ export const MUSHROOM = {
   chargedCarryGraceTime: 0.35, // s released enemies are harmless so overlap can't hurt the hero
   flashTime: 0.12, // s the mushroom flashes white when hit by the sword
   deathTime: 0.4, // s the death animation plays before the enemy is removed
-  respawnTime: 60, // s after being defeated before it respawns at its spawn point
+  respawnTime: 15, // s after being defeated before it respawns at its spawn point
+  respawnBlinkTime: 1.5, // s before respawning that it blinks into view at the spawn point
+  respawnBlinkInterval: 0.1, // s per on/off blink step while materializing
 } as const;
 
 // Named colors shared with the sprite generator and manifest. Edit palette.json.

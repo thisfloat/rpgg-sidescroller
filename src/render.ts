@@ -288,7 +288,14 @@ const CHARGED_SLASH: SlashStyle = {
   endAngle: 94 * DEG,
   trail: 146 * DEG,
   maxThickness: 0.9,
-  colors: [COLORS.white, COLORS.cream, COLORS.gold, COLORS.ember],
+  colors: [COLORS.white, COLORS.ice, COLORS.sky, COLORS.dusk],
+};
+
+// The stronger post-finisher charged attack shares the charged slash shape but
+// burns hotter (white -> gold -> ember -> wine) so the two charges read apart.
+const STRONG_CHARGED_SLASH: SlashStyle = {
+  ...CHARGED_SLASH,
+  colors: [COLORS.white, COLORS.gold, COLORS.ember, COLORS.wine],
 };
 
 function clamp01(value: number): number {
@@ -310,22 +317,29 @@ export function drawCharge(ctx: CanvasRenderingContext2D, player: Player): void 
   const cx = Math.round(player.x);
   const bodyY = Math.round(player.y) - PLAYER_SIZE.h / 2;
   const t = player.animTime;
+  const strong = player.isStrongCharging;
+  const primary = strong ? COLORS.ember : COLORS.sky;
+  const secondary = strong ? COLORS.wine : COLORS.dusk;
+  const mid = strong ? COLORS.gold : COLORS.ice;
+  const accent = strong ? COLORS.gold : COLORS.sky;
 
   // Energy halo: two counter-rotating dotted rings that tighten as the charge fills.
-  const haloRadius = 16 - ratio * 4;
+  // The normal charge is deliberately sparse and dim; the strong charge is loud.
+  const haloRadius = strong ? 18 - ratio * 4 : 14 - ratio * 3;
   ctx.save();
   for (let ring = 0; ring < 2; ring++) {
     const spin = t * (2.2 + ratio * 3) * (ring === 0 ? 1 : -1) + ring * Math.PI;
-    const dots = 20 + Math.floor(ratio * 8);
+    const dots = strong ? 26 + Math.floor(ratio * 8) : 12 + Math.floor(ratio * 4);
     const r = haloRadius + ring * 2;
-    ctx.globalAlpha = (0.38 + ratio * 0.4) * (ring === 0 ? 1 : 0.7);
+    const ringAlpha = strong ? 0.38 + ratio * 0.4 : 0.18 + ratio * 0.22;
+    ctx.globalAlpha = ringAlpha * (ring === 0 ? 1 : strong ? 0.7 : 0.55);
     for (let i = 0; i < dots; i++) {
       if (i % 5 === 0) continue; // gaps read as a spinning ring
       const a = spin + (i / dots) * Math.PI * 2;
       const x = Math.round(cx + Math.cos(a) * r);
       const y = Math.round(bodyY + Math.sin(a) * r * 1.1);
       const big = i % 4 === 0;
-      ctx.fillStyle = big ? COLORS.white : i % 2 === 0 ? COLORS.gold : COLORS.cream;
+      ctx.fillStyle = big ? COLORS.white : i % 2 === 0 ? primary : mid;
       if (big) ctx.fillRect(x - 1, y, 3, 1);
       else ctx.fillRect(x, y, 1, 1);
     }
@@ -333,54 +347,63 @@ export function drawCharge(ctx: CanvasRenderingContext2D, player: Player): void 
   ctx.restore();
 
   // Inward streaks racing from the outside toward the hero.
-  const streaks = 5 + Math.floor(ratio * 5);
+  const streaks = strong ? 8 + Math.floor(ratio * 5) : 2 + Math.floor(ratio * 2);
   ctx.save();
   for (let i = 0; i < streaks; i++) {
     const phase = (t * (1.6 + ratio * 1.4) + i / streaks) % 1;
     const angle = i * 2.399963 + t * 0.35;
-    const outer = 24 - ratio * 3;
-    const inner = 11 - ratio * 2;
+    const outer = strong ? 27 - ratio * 3 : 20 - ratio * 2;
+    const inner = strong ? 11 - ratio * 2 : 9 - ratio * 2;
     const radius = outer + (inner - outer) * phase;
     const x = Math.round(cx + Math.cos(angle) * radius);
     const y = Math.round(bodyY + Math.sin(angle) * radius * 1.1);
-    ctx.globalAlpha = (0.35 + 0.65 * phase) * (0.55 + ratio * 0.45);
-    ctx.fillStyle = phase > 0.7 ? COLORS.white : i % 2 === 0 ? COLORS.gold : COLORS.ice;
-    const size = phase > 0.75 ? 2 : 1;
+    ctx.globalAlpha = strong
+      ? (0.35 + 0.65 * phase) * (0.55 + ratio * 0.45)
+      : (0.2 + 0.5 * phase) * (0.35 + ratio * 0.35);
+    ctx.fillStyle = phase > 0.7 ? COLORS.white : i % 2 === 0 ? primary : accent;
+    const size = phase > 0.75 && strong ? 2 : 1;
     ctx.fillRect(x, y, size, size);
   }
   ctx.restore();
 
   // Bright orbiting sparks with short tails, pulling inward as charge fills.
-  const sparkCount = 5 + Math.floor(ratio * 5);
-  const spin = t * (6 + ratio * 6);
-  const radius = 16 - ratio * 4;
+  const sparkCount = strong ? 8 + Math.floor(ratio * 5) : 3 + Math.floor(ratio * 2);
+  const spin = t * (strong ? 6 + ratio * 6 : 4 + ratio * 4);
+  const radius = strong ? 18 - ratio * 4 : 12 - ratio * 3;
   for (let i = 0; i < sparkCount; i++) {
     const angle = spin + (i / sparkCount) * Math.PI * 2;
-    for (let tail = 2; tail >= 1; tail--) {
+    for (let tail = strong ? 2 : 1; tail >= 1; tail--) {
       const ta = angle - tail * 0.18;
       const tx = Math.round(cx + Math.cos(ta) * radius);
       const ty = Math.round(bodyY + Math.sin(ta) * radius * 1.1);
-      ctx.fillStyle = tail === 1 ? COLORS.gold : COLORS.ember;
+      ctx.fillStyle = tail === 1 ? primary : secondary;
       ctx.fillRect(tx, ty, 1, 1);
     }
     const sx = Math.round(cx + Math.cos(angle) * radius);
     const sy = Math.round(bodyY + Math.sin(angle) * radius * 1.1);
     // Diamond-shaped 3x3 spark with a white-hot core.
-    ctx.fillStyle = i % 2 === 0 ? COLORS.gold : COLORS.cream;
+    ctx.fillStyle = i % 2 === 0 ? primary : mid;
     ctx.fillRect(sx, sy - 1, 1, 3);
     ctx.fillRect(sx - 1, sy, 3, 1);
     ctx.fillStyle = COLORS.white;
     ctx.fillRect(sx, sy, 1, 1);
-    if (ratio > 0.55 && i % 2 === 0) {
-      ctx.fillStyle = COLORS.ice;
+    if (strong && ratio > 0.55 && i % 2 === 0) {
+      ctx.fillStyle = accent;
       ctx.fillRect(sx - 2, sy, 1, 1);
       ctx.fillRect(sx + 2, sy, 1, 1);
     }
   }
 
-  // Near-full charge: crackling white flecks hugging the body.
-  if (ratio > 0.7) {
-    const flecks = 4 + Math.floor(((ratio - 0.7) / 0.3) * 6);
+  // Near-full charge: crackling white flecks hugging the body (strong only,
+  // plus a couple of faint flecks at the very end of a normal charge).
+  const flecks = strong
+    ? ratio > 0.7
+      ? 4 + Math.floor(((ratio - 0.7) / 0.3) * 6)
+      : 0
+    : ratio > 0.85
+      ? 2
+      : 0;
+  if (flecks > 0) {
     for (let i = 0; i < flecks; i++) {
       const a = i * 1.7 + t * 9;
       const r = 8 + (i % 3) * 2;
@@ -408,6 +431,7 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
     if (t >= 1) continue;
     const fade = 1 - t;
     const dir = wake.facing;
+    const strong = wake.strong;
     const heroFeetY = Math.round(wake.y);
     const top = heroFeetY - CHARGE_ATTACK.hitbox.top;
     const bottom = heroFeetY - CHARGE_ATTACK.hitbox.bottom - 1;
@@ -473,8 +497,17 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
       for (let x = bounds.left; x <= bounds.right; x++) {
         const threshold = (BAYER4[y & 3][x & 3] + 0.5) / 16;
         if (density * fade <= threshold) continue;
-        ctx.fillStyle =
-          edge < 2 ? COLORS.gold : (x + y) & 1 ? COLORS.sand : COLORS.ember;
+        ctx.fillStyle = strong
+          ? edge < 2
+            ? COLORS.ember
+            : (x + y) & 1
+              ? COLORS.wine
+              : COLORS.ember
+          : edge < 2
+            ? COLORS.ice
+            : (x + y) & 1
+              ? COLORS.dusk
+              : COLORS.sky;
         ctx.fillRect(x, y, 1, 1);
       }
     }
@@ -497,7 +530,16 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
         const x0 = Math.max(bounds.left, sx);
         const x1 = Math.min(bounds.right, sx + len - 1);
         if (x0 > x1) continue;
-        ctx.fillStyle = i % 3 === 0 ? COLORS.white : i % 3 === 1 ? COLORS.cream : COLORS.gold;
+        ctx.fillStyle =
+          i % 3 === 0
+            ? COLORS.white
+            : i % 3 === 1
+              ? strong
+                ? COLORS.gold
+                : COLORS.ice
+              : strong
+                ? COLORS.ember
+                : COLORS.sky;
         ctx.fillRect(x0, laneY, x1 - x0 + 1, 1);
       }
     }
@@ -512,7 +554,8 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
       for (let y = top + 2; y <= bottom - 2; y += 3) {
         const bounds = rowBounds(y);
         if (!bounds || x < bounds.left + 1 || x > bounds.right - 1) continue;
-        ctx.fillStyle = (x + (y - top)) % 2 === 0 ? COLORS.white : COLORS.cream;
+        ctx.fillStyle =
+          (x + (y - top)) % 2 === 0 ? COLORS.white : strong ? COLORS.gold : COLORS.ice;
         ctx.fillRect(x, y, 1, 1);
       }
     }
@@ -525,7 +568,7 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
       for (let x = bounds.left; x <= bounds.right; x++) {
         const p = (((x - scroll * 1.2) % 14) + 14) % 14;
         if (p >= 9) continue;
-        ctx.fillStyle = p < 3 ? COLORS.white : COLORS.gold;
+        ctx.fillStyle = p < 3 ? COLORS.white : strong ? COLORS.ember : COLORS.sky;
         ctx.fillRect(x, railY, 1, 1);
       }
     }
@@ -538,10 +581,19 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
       const frontX = dir === 1 ? bounds.right : bounds.left;
       const innerX = frontX - dir;
       if (Math.floor(y + wake.age * 70) % 7 === 0) continue;
-      ctx.fillStyle = y % 2 === 0 ? COLORS.white : y % 4 === 0 ? COLORS.cream : COLORS.gold;
+      ctx.fillStyle =
+        y % 2 === 0
+          ? COLORS.white
+          : y % 4 === 0
+            ? strong
+              ? COLORS.gold
+              : COLORS.ice
+            : strong
+              ? COLORS.ember
+              : COLORS.sky;
       ctx.fillRect(frontX, y, 1, 1);
       if (y % 3 === 0) {
-        ctx.fillStyle = COLORS.gold;
+        ctx.fillStyle = strong ? COLORS.ember : COLORS.sky;
         ctx.fillRect(innerX, y, 1, 1);
       }
     }
@@ -557,8 +609,13 @@ export function drawSlash(ctx: CanvasRenderingContext2D, player: Player): void {
   if (!player.isAttackActive) return;
 
   const charged = player.isChargedDashing;
+  const strong = player.isStrongChargedDash;
   const step = charged ? CHARGE_ATTACK : (ATTACK.combo[player.comboStep] ?? ATTACK.combo[0]);
-  const style = charged ? CHARGED_SLASH : (SLASHES[player.comboStep] ?? SLASHES[0]);
+  const style = charged
+    ? strong
+      ? STRONG_CHARGED_SLASH
+      : CHARGED_SLASH
+    : (SLASHES[player.comboStep] ?? SLASHES[0]);
   const attackTime = charged ? player.chargedDashTime : player.attackTime;
   const u = clamp01((attackTime - step.activeStart) / (step.activeEnd - step.activeStart));
 
@@ -650,6 +707,14 @@ export function drawDashTrail(ctx: CanvasRenderingContext2D, sheet: SpriteSheet,
 
 // ------------------------------------------------------------- enemies ---
 
+/** A blinking preview of an enemy about to respawn at its spawn point. */
+export interface EnemySpawnPreview {
+  x: number;
+  y: number;
+  animTime: number;
+  visible: boolean;
+}
+
 /**
  * Draws living/dying mushrooms. Call inside the camera-translated context,
  * before the hero so the player stays readable in front of enemies.
@@ -659,7 +724,17 @@ export function drawEnemies(
   sheet: SpriteSheet,
   flashSheet: SpriteSheet,
   enemies: Mushroom[],
+  spawnPreviews: EnemySpawnPreview[] = [],
 ): void {
+  for (const preview of spawnPreviews) {
+    if (!preview.visible) continue;
+    const dx = Math.round(preview.x) - sheet.frameWidth / 2;
+    const dy = Math.round(preview.y) - sheet.frameHeight;
+    ctx.save();
+    ctx.globalAlpha = 0.75;
+    drawAnimation(ctx, sheet, "idle", preview.animTime, dx, dy, true);
+    ctx.restore();
+  }
   for (const enemy of enemies) {
     if (enemy.isGone) continue;
     let anim = "walk";
@@ -1182,6 +1257,7 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
       value: [
         ...ATTACK.combo.map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`),
         `${Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier)}`,
+        `${Math.floor(ATTACK.damage * CHARGE_ATTACK.strongDamageMultiplier)}`,
       ].join("/"),
       color: COLORS.cream,
     },
