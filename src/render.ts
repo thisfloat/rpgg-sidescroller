@@ -1076,7 +1076,7 @@ export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: Level
     const titleY = 43 + bounce + fadeSlide;
     const titleColor = age < 0.12 ? COLORS.white : COLORS.gold;
     drawPixelText(ctx, title, titleX + 1, titleY + 1, COLORS.shadow, null, textScale);
-    drawPixelTextOutlined(ctx, title, titleX, titleY, titleColor, COLORS.ink, textScale);
+    drawPixelText(ctx, title, titleX, titleY, titleColor, null, textScale);
 
     // Level number counts up from the old level to the new one.
     const countT = Math.min(
@@ -1091,7 +1091,7 @@ export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: Level
     const lvX = Math.round((VIEW_W - pixelTextWidth(lvText)) / 2);
     const lvY = 55 + fadeSlide;
     const lvColor = age < 0.24 ? COLORS.white : COLORS.ice;
-    drawPixelTextOutlined(ctx, lvText, lvX, lvY, lvColor, COLORS.ink);
+    drawPixelText(ctx, lvText, lvX, lvY, lvColor, COLORS.shadow);
 
     // Stat gains slide up beneath the level number.
     const statT = Math.min(1, Math.max(0, (age - 0.28) / 0.22));
@@ -1104,7 +1104,7 @@ export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: Level
       lines.forEach((line, index) => {
         const lineX = Math.round((VIEW_W - pixelTextWidth(line.text)) / 2);
         const lineY = 65 + index * 8 + statSlide + fadeSlide;
-        drawPixelTextOutlined(ctx, line.text, lineX, lineY, line.color, COLORS.ink);
+        drawPixelText(ctx, line.text, lineX, lineY, line.color, COLORS.shadow);
       });
       ctx.globalAlpha = fade;
     }
