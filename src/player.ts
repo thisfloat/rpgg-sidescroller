@@ -387,6 +387,40 @@ export class Player {
     this.resetKinematics(x, y);
   }
 
+  /** Restore a persisted character (position, facing and progression). */
+  restore(
+    x: number,
+    y: number,
+    state: {
+      facing: 1 | -1;
+      level: number;
+      exp: number;
+      kills: number;
+      health: number;
+      mana: number;
+    },
+    level: Level,
+  ): void {
+    this.resetKinematics(x, y);
+    this.facing = state.facing === -1 ? -1 : 1;
+    this.level = Math.max(1, Math.floor(state.level));
+    this.exp = Math.min(
+      Math.max(0, Math.floor(state.exp)),
+      Math.max(0, this.expToNextLevel - 1),
+    );
+    this.kills = Math.max(0, Math.floor(state.kills));
+    this.health = Math.min(this.maxHealth, Math.max(1, state.health));
+    this.mana = Math.min(this.maxMana, Math.max(0, state.mana));
+    this.flying = false;
+    // Only remember the restored spot as the pit-fall respawn point when it is
+    // solid ground; a mid-air save falls back to the map spawn instead.
+    const belowTy = Math.floor((y + 1) / TILE);
+    if (tileAt(level, Math.floor(x / TILE), belowTy) !== SOLID) {
+      this.safeX = level.spawn.x;
+      this.safeY = level.spawn.y;
+    }
+  }
+
   /** Clear movement, combat and transient effect state at (x, y). */
   private resetKinematics(x: number, y: number): void {
     this.x = x;

@@ -15,6 +15,7 @@ import { Player, type Rect } from "./player";
 import { Mushroom } from "./enemy";
 import { ExpOrb, spawnExpOrbs } from "./pickup";
 import { Camera } from "./camera";
+import { clearSavedGame, loadSavedGame, writeSavedGame, type SavedGame } from "./save";
 import { loadSpriteSheet, makeTintedSheet, drawAnimation, SpriteSheet } from "./sprites";
 import {
   makeSky,
@@ -290,6 +291,72 @@ async function start(): Promise<void> {
   // destination portal doesn't immediately bounce them back.
   let warpLocked = false;
   const WARP_FLASH_TIME = 0.35;
+  // Persistence: enabled once the initial save has been restored (or skipped).
+  let saveEnabled = false;
+  let saveTimer = 0;
+  const SAVE_INTERVAL = 1;
+
+  /** Snapshot the current character, position and session totals to storage. */
+  function saveNow(): void {
+    if (!saveEnabled || gameOver) return;
+    writeSavedGame({
+      mapIndex: levelIndex,
+      x: player.x,
+      y: player.y,
+      facing: player.facing,
+      level: player.level,
+      exp: player.exp,
+      kills: player.kills,
+      health: player.health,
+      mana: player.mana,
+      totalExpEarned,
+      totalDamageDealt,
+      timePlayed: elapsed,
+    });
+  }
+
+  /** Clear per-map entities and transient effects (used on restarts, warps and map loads). */
+  function resetTransientState(): void {
+    resetEnemies();
+    orbs.length = 0;
+    damageNumbers.length = 0;
+    levelUps.length = 0;
+    chargeCarried.length = 0;
+    shakeTime = 0;
+    hitLagTime = 0;
+    warpFlash = 0;
+    warpLocked = false;
+  }
+
+  /** Restore a saved game, clamping everything into the target map's bounds. */
+  function restoreSavedGame(save: SavedGame): void {
+    const targetIndex = Math.min(Math.max(0, save.mapIndex), LEVELS.length - 1);
+    const target = LEVELS[targetIndex];
+    const halfW = PLAYER_SIZE.w / 2;
+    const x = Math.min(Math.max(save.x, halfW), Math.max(halfW, target.pixelWidth - halfW));
+    const y = Math.min(Math.max(save.y, PLAYER_SIZE.h), Math.max(PLAYER_SIZE.h, target.pixelHeight));
+    levelIndex = targetIndex;
+    level = target;
+    minimap = minimaps[targetIndex];
+    player.restore(
+      x,
+      y,
+      {
+        facing: save.facing,
+        level: save.level,
+        exp: save.exp,
+        kills: save.kills,
+        health: save.health,
+        mana: save.mana,
+      },
+      target,
+    );
+    resetTransientState();
+    totalExpEarned = save.totalExpEarned;
+    totalDamageDealt = save.totalDamageDealt;
+    elapsed = save.timePlayed;
+    camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
+  }
 
   function cameraTarget() {
     return { x: player.x, y: player.y - PLAYER_SIZE.h / 2, facing: player.facing };
@@ -303,16 +370,9 @@ async function start(): Promise<void> {
 
   function restart(): void {
     player.spawnAt(level.spawn.x, level.spawn.y);
-    resetEnemies();
-    orbs.length = 0;
-    damageNumbers.length = 0;
-    levelUps.length = 0;
-    chargeCarried.length = 0;
-    shakeTime = 0;
-    hitLagTime = 0;
-    warpFlash = 0;
-    warpLocked = false;
+    resetTransientState();
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
+    saveNow();
   }
 
   /** Moves the hero into another map, keeping their stats and gear. */
@@ -329,16 +389,11 @@ async function start(): Promise<void> {
     minimap = minimaps[targetIndex] ?? makeMinimap(target);
     player.teleport(x, y);
     player.facing = options.facing ?? 1;
-    resetEnemies();
-    orbs.length = 0;
-    damageNumbers.length = 0;
-    levelUps.length = 0;
-    chargeCarried.length = 0;
-    shakeTime = 0;
-    hitLagTime = 0;
+    resetTransientState();
     warpFlash = options.warpFlash ?? 0;
     warpLocked = options.warpLocked ?? false;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
+    saveNow();
   }
 
   /** Warps the hero through `portal`, keeping their stats and gear. */
@@ -380,6 +435,8 @@ async function start(): Promise<void> {
       damageDealt: totalDamageDealt,
       timePlayed: elapsed,
     };
+    // Respawn from game over wipes all progress, so don't leave a dead save behind.
+    clearSavedGame();
   }
 
   /**
@@ -401,9 +458,19 @@ async function start(): Promise<void> {
     totalDamageDealt = 0;
     elapsed = 0;
     acc = 0;
+    saveTimer = 0;
+    saveNow();
   }
 
-  restart();
+  const savedGame = loadSavedGame();
+  if (savedGame) restoreSavedGame(savedGame);
+  else restart();
+  saveEnabled = true;
+  window.addEventListener("pagehide", saveNow);
+  window.addEventListener("beforeunload", saveNow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveNow();
+  });
 
   function render(): void {
     const activeLevelUp = levelUps[levelUps.length - 1];
@@ -708,6 +775,11 @@ async function start(): Promise<void> {
 
     acc += frameTime;
     elapsed += frameTime;
+    saveTimer += frameTime;
+    if (saveTimer >= SAVE_INTERVAL) {
+      saveTimer = 0;
+      saveNow();
+    }
 
     // Edge-triggered input is latched until a physics step consumes it.
     if (input.wasPressed("jump")) jumpLatch = true;
