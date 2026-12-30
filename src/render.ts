@@ -1739,7 +1739,7 @@ const CHARACTER_MENU_RESET_BUTTON = {
   gap: 8,
 } as const;
 
-/** About-tab layout: credit text height and the reset button below it. */
+/** About-tab layout: reset button above the creator credit text. */
 function characterMenuAboutLayout(): { creditTop: number; reset: Rect } {
   const { w, h } = CHARACTER_MENU_PANEL;
   const x = Math.round((VIEW_W - w) / 2);
@@ -1747,16 +1747,17 @@ function characterMenuAboutLayout(): { creditTop: number; reset: Rect } {
   const contentTopY = y + CHARACTER_MENU_PANEL.contentTop;
   const footerLineY = y + h - CHARACTER_MENU_PANEL.footerInset;
   const creditH = 5 + 6 + 5 * 2;
-  const totalH = creditH + CHARACTER_MENU_RESET_BUTTON.gap + CHARACTER_MENU_RESET_BUTTON.h;
-  const creditTop = contentTopY + Math.round((footerLineY - contentTopY - totalH) / 2);
+  const totalH = CHARACTER_MENU_RESET_BUTTON.h + CHARACTER_MENU_RESET_BUTTON.gap + creditH;
+  const groupTop = contentTopY + Math.round((footerLineY - contentTopY - totalH) / 2);
+  const reset: Rect = {
+    x: x + Math.round((w - CHARACTER_MENU_RESET_BUTTON.w) / 2),
+    y: groupTop,
+    w: CHARACTER_MENU_RESET_BUTTON.w,
+    h: CHARACTER_MENU_RESET_BUTTON.h,
+  };
   return {
-    creditTop,
-    reset: {
-      x: x + Math.round((w - CHARACTER_MENU_RESET_BUTTON.w) / 2),
-      y: creditTop + creditH + CHARACTER_MENU_RESET_BUTTON.gap,
-      w: CHARACTER_MENU_RESET_BUTTON.w,
-      h: CHARACTER_MENU_RESET_BUTTON.h,
-    },
+    creditTop: reset.y + reset.h + CHARACTER_MENU_RESET_BUTTON.gap,
+    reset,
   };
 }
 
@@ -1929,7 +1930,7 @@ export function drawCharacterMenu(
       drawPixelText(ctx, label, contentX + iconW + iconGap, btnY + Math.round((btnH - 5) / 2), COLORS.white);
     });
   } else {
-    // About tab: creator credit centered above a reset-character button.
+    // About tab: reset-character button centered above the creator credit.
     const madeBy = "MADE BY";
     const author = "THISFLOAT";
     const authorScale = 2;
@@ -2246,7 +2247,7 @@ export function drawDevtoolsPanel(
 // -------------------------------------------------------------- game over ---
 
 export interface GameOverStats {
-  /** Map label (e.g. "MAP 1") where the hero fell. */
+  /** Map label (e.g. "PLAINS 1") where the hero fell. */
   mapName: string;
   level: number;
   kills: number;

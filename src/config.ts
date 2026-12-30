@@ -152,9 +152,8 @@ export const PLAYER_VITALS = {
   knockbackX: 130, // px/s away from the enemy
   knockbackY: -170, // px/s upward pop
   flashTime: 0.12, // s the hero flashes red when hurt
-  regenInterval: 0.5, // s between passive health/mana regeneration ticks
-  regenHealth: 1, // HP restored per tick (up to max HP)
-  regenMana: 1, // mana restored per tick (up to max mana)
+  regenInterval: 5, // s between passive health/mana regeneration ticks
+  regenPercent: 0.02, // fraction of max HP / max mana restored per tick
   pitFallDamage: 25, // HP lost when falling into a pit (respawns at last safe ground)
 } as const;
 

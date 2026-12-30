@@ -124,7 +124,7 @@ async function start(): Promise<void> {
   const sky = makeSky();
   // Maps never change after load, so pre-render each minimap once.
   const minimaps = LEVELS.map((lvl) => makeMinimap(lvl));
-  const MAP_NAMES = LEVELS.map((_, index) => `MAP ${index + 1}`);
+  const MAP_NAMES = LEVELS.map((_, index) => `PLAINS ${index + 1}`);
   let levelIndex = 0;
   let level = LEVELS[levelIndex];
   let minimap = minimaps[levelIndex];
@@ -455,7 +455,7 @@ async function start(): Promise<void> {
     attackLatch = false;
     dashLatch = false;
     gameOverStats = {
-      mapName: MAP_NAMES[levelIndex] ?? "MAP 1",
+      mapName: MAP_NAMES[levelIndex] ?? "PLAINS 1",
       level: player.level,
       kills: player.kills,
       expEarned: totalExpEarned,
@@ -838,6 +838,10 @@ async function start(): Promise<void> {
       } else if (menuTab === "about") {
         if ((clicked && menuResetHover) || input.wasPressed("confirm")) {
           resetRunProgress();
+          showMenu = false;
+          menuTabHover = -1;
+          menuResetHover = false;
+          canvas.style.cursor = "default";
         }
       }
     } else {

@@ -614,14 +614,17 @@ export class Player {
     const controllable = this.hurtTimer <= 0;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
-    // ---- passive regeneration: +1 HP and +1 mana every 0.5 s --------------------
+    // ---- passive regeneration: 2% of max HP and mana every 5 s ------------------
     this.regenTimer += dt;
     while (this.regenTimer >= PLAYER_VITALS.regenInterval) {
       this.regenTimer -= PLAYER_VITALS.regenInterval;
       if (this.health > 0) {
-        this.health = Math.min(this.maxHealth, this.health + PLAYER_VITALS.regenHealth);
+        this.health = Math.min(
+          this.maxHealth,
+          this.health + this.maxHealth * PLAYER_VITALS.regenPercent,
+        );
       }
-      this.mana = Math.min(this.maxMana, this.mana + PLAYER_VITALS.regenMana);
+      this.mana = Math.min(this.maxMana, this.mana + this.maxMana * PLAYER_VITALS.regenPercent);
     }
     for (const ghost of this.afterimages) ghost.age += dt;
     while (this.afterimages.length > 0 && this.afterimages[0].age >= this.afterimages[0].life) {
