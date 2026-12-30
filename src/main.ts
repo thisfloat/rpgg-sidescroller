@@ -30,6 +30,7 @@ import {
   drawPortals,
   drawPortalPrompt,
   drawHud,
+  drawCoordOverlay,
   drawCharacterMenu,
   drawAdminPanel,
   adminButtonRects,
@@ -211,6 +212,7 @@ async function start(): Promise<void> {
   };
 
   let showDebug = false;
+  let showCoords = false;
   let showMenu = false;
   let showAdmin = false;
   // Session totals shown on the game over screen (kept across respawns).
@@ -247,6 +249,14 @@ async function start(): Promise<void> {
         return player.isFlying ? "FLIGHT: ON" : "FLIGHT: OFF";
       },
       run: () => player.toggleFlight(),
+    },
+    {
+      get label() {
+        return showCoords ? "COORDS: ON" : "COORDS: OFF";
+      },
+      run: () => {
+        showCoords = !showCoords;
+      },
     },
   ];
   const mouse = { x: -1, y: -1, clicked: false, moved: false };
@@ -483,6 +493,7 @@ async function start(): Promise<void> {
     }
 
     drawHud(ctx, player, level, minimap, activeLevelUp ? activeLevelUp.age : null);
+    if (showCoords) drawCoordOverlay(ctx, player.x, player.y);
     drawLevelUpOverlay(ctx, levelUps);
 
     if (showDebug) {

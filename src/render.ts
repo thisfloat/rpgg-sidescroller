@@ -1295,6 +1295,30 @@ export function drawHud(
   drawMinimap(ctx, minimap, level, player);
 }
 
+/** Admin coordinate overlay: bottom-left badge showing the player's X/Y position. */
+export function drawCoordOverlay(
+  ctx: CanvasRenderingContext2D,
+  playerX: number,
+  playerY: number,
+): void {
+  const lines = [`X ${Math.round(playerX)}`, `Y ${Math.round(playerY)}`];
+  const textW = Math.max(...lines.map((line) => pixelTextWidth(line)));
+  const x = 7;
+  const y = VIEW_H - 13 - 16;
+  const w = textW + 8;
+  const h = lines.length * 7 + 3;
+  ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x, y, w, 1);
+  ctx.fillRect(x, y + h - 1, w, 1);
+  ctx.fillRect(x, y, 1, h);
+  ctx.fillRect(x + w - 1, y, 1, h);
+  lines.forEach((line, index) => {
+    drawPixelText(ctx, line, x + 4, y + 3 + index * 7, COLORS.ice, COLORS.ink);
+  });
+}
+
 // ----------------------------------------------------------- level-up fx ---
 
 export interface LevelUpEffect {
