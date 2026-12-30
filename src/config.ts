@@ -93,7 +93,7 @@ export const CHARGE_ATTACK = {
   noManaFlashTime: 0.45, // s the "NO MANA" popup and HUD mana-bar flash last after a denied charge
   damageMultiplier: 3, // 300% of ATTACK.damage, floored to a whole number
   dashDuration: 0.18, // s of forward travel once the dash fires
-  dashSpeed: 267, // px/s while charged-dashing -> ~48 px total (3 tiles)
+  dashSpeed: 133, // px/s while charged-dashing -> ~24 px total (1.5 tiles)
   activeStart: 0.01, // s from dash start when the blade starts hitting
   activeEnd: 0.17, // s from dash start when the blade stops hitting
   hitbox: {
@@ -230,7 +230,7 @@ export const MUSHROOM = {
   hurtTime: 0.22, // s staggered after a non-lethal hit
   hurtKnockbackX: 90, // px/s away from the attacker
   hurtKnockbackY: -120, // px/s upward pop
-  chargedKnockbackMultiplier: 2, // charged dash hits launch light enemies farther
+  chargedKnockbackMultiplier: 1.5, // charged dash hits launch light enemies farther
   chargedCarryOffset: 14, // px ahead of the hero's center where swept enemies are held
   chargedCarryGraceTime: 0.35, // s released enemies are harmless so overlap can't hurt the hero
   flashTime: 0.12, // s the mushroom flashes white when hit by the sword
