@@ -472,7 +472,14 @@ function linkPortals(levels: Level[], links: [number, number][]): void {
   }
 }
 
-export const LEVELS: Level[] = [buildLevel(MAP1_SEGMENTS), buildLevel(MAP2_SEGMENTS)];
+const map1 = buildLevel(MAP1_SEGMENTS);
+const map2 = buildLevel(MAP2_SEGMENTS);
+
+// The tile grid can't express a 50 px offset, so nudge map 2's starting
+// portal backward from its `W` marker before portals are linked.
+map2.portals[0].x -= 50;
+
+export const LEVELS: Level[] = [map1, map2];
 linkPortals(LEVELS, [
   [0, 1],
   [1, 0],
