@@ -107,6 +107,10 @@ export class Player {
   noManaAttemptId = 0;
   /** Seconds left flashing the "no mana" feedback on the HUD/hero popup. */
   noManaFlashTimer = 0;
+  /** Increments each time the player falls into a pit and takes fall damage. */
+  pitFallDamageId = 0;
+  /** HP actually lost on the latest pit fall. */
+  lastPitFallDamage = 0;
   /** Seconds elapsed in the current dash (0 when not dashing). */
   dashTime = 0;
   /** Seconds until the next dash is allowed (0 = ready). */
@@ -308,6 +312,22 @@ export class Player {
     this.justRespawned = true;
     // Brief mercy window so respawning on top of an enemy isn't an instant re-hit.
     this.invulnTimer = PLAYER_VITALS.invulnTime;
+  }
+
+  /** Falling into a pit costs HP, then respawns at the last safe ground. */
+  private fallIntoPit(): void {
+    const applied = Math.min(this.health, PLAYER_VITALS.pitFallDamage);
+    const remainingHealth = this.health - applied;
+    const mana = this.mana;
+    this.pitFallDamageId += 1;
+    this.lastPitFallDamage = applied;
+    this.respawn();
+    // Lethal fall damage counts as a death and restores full vitals; otherwise
+    // carry over the reduced HP and current mana.
+    if (remainingHealth > 0) {
+      this.health = remainingHealth;
+      this.mana = Math.min(this.maxMana, mana);
+    }
   }
 
   /** Max HP at the current level. */
@@ -652,7 +672,7 @@ export class Player {
 
     // Fell out of the world (bottomless pit).
     if (this.y > level.pixelHeight + 48) {
-      this.respawn();
+      this.fallIntoPit();
       return;
     }
 

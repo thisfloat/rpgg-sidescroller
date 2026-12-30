@@ -131,6 +131,7 @@ export const PLAYER_VITALS = {
   regenInterval: 0.5, // s between passive health/mana regeneration ticks
   regenHealth: 1, // HP restored per tick (up to max HP)
   regenMana: 1, // mana restored per tick (up to max mana)
+  pitFallDamage: 25, // HP lost when falling into a pit (respawns at last safe ground)
 } as const;
 
 // Growth curves: each stat starts at `base` on level 1 and multiplies by

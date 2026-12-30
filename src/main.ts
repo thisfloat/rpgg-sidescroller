@@ -171,6 +171,7 @@ async function start(): Promise<void> {
   let elapsed = 0;
   let hitLagTime = 0;
   let lastNoManaAttemptId = 0;
+  let lastPitFallDamageId = 0;
 
   function cameraTarget() {
     return { x: player.x, y: player.y - PLAYER_SIZE.h / 2, facing: player.facing };
@@ -358,6 +359,10 @@ async function start(): Promise<void> {
       if (player.noManaAttemptId !== lastNoManaAttemptId) {
         lastNoManaAttemptId = player.noManaAttemptId;
         spawnFloatingText(player.x, player.y - PLAYER_SIZE.h - 8, "NO MANA", COLORS.slate);
+      }
+      if (player.pitFallDamageId !== lastPitFallDamageId) {
+        lastPitFallDamageId = player.pitFallDamageId;
+        spawnDamage(player.x, player.y - PLAYER_SIZE.h - 4, player.lastPitFallDamage, COLORS.wine);
       }
       // Sweep enemies hit by a charged dash along in front of the hero, then
       // launch them all when the dash ends.
