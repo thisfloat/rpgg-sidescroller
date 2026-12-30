@@ -37,6 +37,8 @@ export class Mushroom {
   lastAttackId = -1;
   /** Index of this enemy's spawn point in `level.enemySpawns` (used for respawning). */
   spawnIndex = -1;
+  /** True once this enemy's death has queued a respawn at its spawn point. */
+  respawnQueued = false;
 
   private hurtTimer = 0;
   /** Seconds left before the next walk/idle transition (walkTimer while walking). */
@@ -93,6 +95,7 @@ export class Mushroom {
     this.deadTimer = 0;
     this.flashTimer = 0;
     this.lastAttackId = -1;
+    this.respawnQueued = false;
     this.hurtTimer = 0;
     this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
     this.idleTimer = 0;

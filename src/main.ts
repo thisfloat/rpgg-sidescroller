@@ -155,7 +155,10 @@ async function start(): Promise<void> {
     index,
     x: spawn.x,
     y: spawn.y,
-    respawnIn: null as number | null,
+    /** Countdowns (seconds) for queued respawns at this spawn point. */
+    respawnTimers: [] as number[],
+    /** True once the bonus second mushroom has been queued after the first respawn. */
+    extraQueued: false,
   }));
   const spawnEnemy = (slotIndex: number): void => {
     const slot = enemySlots[slotIndex];
@@ -166,7 +169,10 @@ async function start(): Promise<void> {
   };
   const resetEnemies = (): void => {
     enemies.length = 0;
-    for (const slot of enemySlots) slot.respawnIn = null;
+    for (const slot of enemySlots) {
+      slot.respawnTimers.length = 0;
+      slot.extraQueued = false;
+    }
     for (let i = 0; i < enemySlots.length; i++) spawnEnemy(i);
   };
   resetEnemies();
@@ -220,17 +226,19 @@ async function start(): Promise<void> {
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
     drawChargedWake(ctx, player);
-    const respawnPreviews = enemySlots
-      .filter((slot) => slot.respawnIn !== null && slot.respawnIn <= MUSHROOM.respawnBlinkTime)
-      .map((slot) => {
-        const blinkElapsed = MUSHROOM.respawnBlinkTime - slot.respawnIn!;
-        return {
-          x: slot.x,
-          y: slot.y,
-          animTime: blinkElapsed,
-          visible: Math.floor(blinkElapsed / MUSHROOM.respawnBlinkInterval) % 2 === 0,
-        };
-      });
+    const respawnPreviews = enemySlots.flatMap((slot) =>
+      slot.respawnTimers
+        .filter((timeLeft) => timeLeft <= MUSHROOM.respawnBlinkTime)
+        .map((timeLeft) => {
+          const blinkElapsed = MUSHROOM.respawnBlinkTime - timeLeft;
+          return {
+            x: slot.x,
+            y: slot.y,
+            animTime: blinkElapsed,
+            visible: Math.floor(blinkElapsed / MUSHROOM.respawnBlinkInterval) % 2 === 0,
+          };
+        }),
+    );
     drawEnemies(ctx, mushroomSheet, mushroomFlashSheet, enemies, respawnPreviews);
     drawExpOrbs(ctx, orbs);
 
@@ -452,17 +460,34 @@ async function start(): Promise<void> {
 
       // Defeated enemies (by sword or by falling out of the world) start a
       // respawn timer for their spawn point, then come back after the delay.
+      // The first respawn also schedules a second mushroom 15 s later, up to
+      // MUSHROOM.maxAlivePerSpawn live mushrooms from that spawn point.
+      const alivePerSlot = new Array<number>(enemySlots.length).fill(0);
       for (const enemy of enemies) {
-        if (!enemy.isDead || enemy.spawnIndex < 0) continue;
+        if (enemy.spawnIndex < 0) continue;
+        if (!enemy.isDead) {
+          alivePerSlot[enemy.spawnIndex] += 1;
+          continue;
+        }
+        if (enemy.respawnQueued) continue;
         const slot = enemySlots[enemy.spawnIndex];
-        if (slot && slot.respawnIn === null) slot.respawnIn = MUSHROOM.respawnTime;
+        if (!slot) continue;
+        enemy.respawnQueued = true;
+        slot.respawnTimers.push(MUSHROOM.respawnTime);
       }
       for (const slot of enemySlots) {
-        if (slot.respawnIn === null) continue;
-        slot.respawnIn -= FIXED_DT;
-        if (slot.respawnIn <= 0) {
-          slot.respawnIn = null;
+        const timers = slot.respawnTimers;
+        for (let i = timers.length - 1; i >= 0; i--) {
+          timers[i] -= FIXED_DT;
+          if (timers[i] > 0) continue;
+          timers.splice(i, 1);
+          if (alivePerSlot[slot.index] >= MUSHROOM.maxAlivePerSpawn) continue;
           spawnEnemy(slot.index);
+          alivePerSlot[slot.index] += 1;
+          if (!slot.extraQueued) {
+            slot.extraQueued = true;
+            timers.push(MUSHROOM.respawnTime);
+          }
         }
       }
 

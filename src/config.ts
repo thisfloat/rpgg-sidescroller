@@ -263,6 +263,7 @@ export const MUSHROOM = {
   flashTime: 0.12, // s the mushroom flashes white when hit by the sword
   deathTime: 0.4, // s the death animation plays before the enemy is removed
   respawnTime: 15, // s after being defeated before it respawns at its spawn point
+  maxAlivePerSpawn: 2, // max live mushrooms from one spawn point (a second joins after the first respawn)
   respawnBlinkTime: 1.5, // s before respawning that it blinks into view at the spawn point
   respawnBlinkInterval: 0.1, // s per on/off blink step while materializing
 } as const;
