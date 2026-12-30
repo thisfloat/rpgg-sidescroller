@@ -137,12 +137,13 @@ export class ExpOrb {
   }
 }
 
-/** Split `totalExp` into a fan of orbs bursting out from (x, y). */
+/** Split `totalExp` into up to `EXP_ORB.maxOrbs` orbs bursting out from (x, y). */
 export function spawnExpOrbs(orbs: ExpOrb[], x: number, y: number, totalExp: number): void {
-  if (totalExp <= 0) return;
-  const count = Math.max(1, Math.ceil(totalExp / EXP_ORB.maxValue));
-  const base = Math.floor(totalExp / count);
-  let remainder = totalExp - base * count;
+  const exp = Math.floor(totalExp);
+  if (exp <= 0) return;
+  const count = Math.max(1, Math.min(EXP_ORB.maxOrbs, exp));
+  const base = Math.floor(exp / count);
+  let remainder = exp - base * count;
 
   for (let i = 0; i < count; i++) {
     const orb = new ExpOrb();

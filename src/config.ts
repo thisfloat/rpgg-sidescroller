@@ -237,7 +237,7 @@ export const LEVEL_UP = {
 // Experience orbs dropped by defeated enemies. They pop out, bounce on the
 // ground, then fly to the player once the player is close enough.
 export const EXP_ORB = {
-  maxValue: 5, // exp per orb; a reward is split into ceil(reward / maxValue) orbs
+  maxOrbs: 5, // max orbs per reward; the reward (which grows with the enemy EXP curve) is split across them
   radius: 2.5, // collision/bounce radius in px
   gravity: 520, // px/s^2
   maxFallSpeed: 300, // px/s
