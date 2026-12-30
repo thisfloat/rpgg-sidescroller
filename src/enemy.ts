@@ -1,4 +1,14 @@
-import { MUSHROOM, PHYSICS, TILE } from "./config";
+import {
+  MUSHROOM,
+  PHYSICS,
+  TILE,
+  mushroomContactDamage,
+  mushroomExpReward,
+  mushroomGoldReward,
+  mushroomMaxHealth,
+  mushroomWalkSpeed,
+  randomMushroomLevel,
+} from "./config";
 import { Level, ONEWAY, SOLID, isSolid, tileAt } from "./level";
 import type { Rect } from "./player";
 
@@ -76,6 +86,26 @@ export class Mushroom {
     return !this.carriedByCharge && this.contactGraceTimer <= 0;
   }
 
+  /** Contact damage dealt to the player, scaled by this mushroom's level. */
+  get contactDamage(): number {
+    return mushroomContactDamage(this.level);
+  }
+
+  /** Total EXP dropped when squashed, scaled by this mushroom's level. */
+  get expReward(): number {
+    return mushroomExpReward(this.level);
+  }
+
+  /** Gold awarded when squashed, scaled by this mushroom's level. */
+  get goldReward(): number {
+    return mushroomGoldReward(this.level);
+  }
+
+  /** Patrol speed in px/s, scaled by this mushroom's level. */
+  get walkSpeed(): number {
+    return mushroomWalkSpeed(this.level);
+  }
+
   get hitbox(): Rect {
     return {
       x: this.x - this.halfW,
@@ -85,7 +115,7 @@ export class Mushroom {
     };
   }
 
-  spawnAt(x: number, y: number): void {
+  spawnAt(x: number, y: number, level: number = randomMushroomLevel()): void {
     this.x = x;
     this.y = y;
     this.vx = 0;
@@ -93,6 +123,9 @@ export class Mushroom {
     this.facing = -1;
     this.onGround = false;
     this.state = "walk";
+    // Every spawn (including respawns) rolls a fresh level and stat line.
+    this.level = Math.max(1, Math.floor(level));
+    this.maxHealth = mushroomMaxHealth(this.level);
     this.health = this.maxHealth;
     this.animTime = 0;
     this.deadTimer = 0;
@@ -210,7 +243,7 @@ export class Mushroom {
         this.walkTimer = randomRange(MUSHROOM.pauseEveryMin, MUSHROOM.pauseEveryMax);
       }
     } else {
-      this.vx = this.facing * MUSHROOM.walkSpeed;
+      this.vx = this.facing * this.walkSpeed;
       this.walkTimer -= dt;
       if (this.walkTimer <= 0) {
         this.state = "idle";

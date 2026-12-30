@@ -978,13 +978,14 @@ async function start(): Promise<void> {
             // Defeated enemies count toward the character's kill total, drop exp orbs
             // and award gold with a coin popup above the player.
             if (enemy.isDead) {
+              const goldReward = enemy.goldReward;
               player.kills += 1;
-              player.gold += MUSHROOM.goldReward;
-              spawnExpOrbs(orbs, enemy.x, enemy.y - enemy.height / 2, MUSHROOM.expReward);
+              player.gold += goldReward;
+              spawnExpOrbs(orbs, enemy.x, enemy.y - enemy.height / 2, enemy.expReward);
               spawnFloatingText(
                 player.x,
                 player.y - PLAYER_SIZE.h - 10,
-                `+${MUSHROOM.goldReward}`,
+                `+${goldReward}`,
                 COLORS.gold,
                 1.2,
                 0.8,
@@ -1006,7 +1007,7 @@ async function start(): Promise<void> {
         if (player.isChargedDashing || !enemy.canHurtPlayer) continue;
         const enemyBox = enemy.hitbox;
         if (!rectsOverlap(player.hitbox, enemyBox)) continue;
-        const dealt = player.takeDamage(MUSHROOM.contactDamage, enemy.x);
+        const dealt = player.takeDamage(enemy.contactDamage, enemy.x);
         if (dealt > 0) {
           // Red popup = damage taken by the player.
           spawnDamage(player.x, player.y - PLAYER_SIZE.h - 4, dealt, COLORS.wine);

@@ -186,10 +186,16 @@ export const DAMAGE_CURVE = {
   growth: 1.1, // multiplier applied to base attack damage for each level after 1
 } satisfies GrowthCurve;
 
-/** Value of `curve` at a given character `level` (rounded, minimum 1). */
+/** Value of `curve` at a given `level` (rounded, minimum 1). */
 export function curveValue(curve: GrowthCurve, level: number): number {
   const steps = Math.max(0, level - 1);
   return Math.max(1, Math.round(curve.base * Math.pow(curve.growth, steps)));
+}
+
+/** Value of `curve` at a given `level` without rounding (for speed-like stats). */
+export function curveValueExact(curve: GrowthCurve, level: number): number {
+  const steps = Math.max(0, level - 1);
+  return Math.max(0, curve.base * Math.pow(curve.growth, steps));
 }
 
 /** Exp required to advance from `level` to `level + 1`. */
@@ -275,6 +281,80 @@ export const MUSHROOM = {
   respawnBlinkTime: 1.5, // s before respawning that it blinks into view at the spawn point
   respawnBlinkInterval: 0.1, // s per on/off blink step while materializing
 } as const;
+
+// Every time a mushroom spawns (first spawn and each respawn) it rolls a random
+// level in this inclusive range, and its stats are derived from the curves
+// below. Higher levels are rarer: each level above `min` has `weightFalloff`
+// times the weight of the level before it. With 0.4, levels 1-3 roll at roughly
+// 64% / 26% / 10%, so level 3 stays a rare sight. Lower it to make high levels
+// rarer still, or raise it toward 1 for a flatter spread.
+export const MUSHROOM_LEVEL_SPAWN = {
+  min: 1,
+  max: 3,
+  weightFalloff: 0.4, // weight multiplier per level above min (0 = only min ever spawns)
+} as const;
+
+// Per-level mushroom stat curves (same `base` / `growth` shape as the player
+// curves above): level 1 uses `base`, and every level after that multiplies by
+// `growth`. Health, damage, EXP and gold are rounded to whole numbers; speed is
+// kept exact so a small increase still shows up.
+export const MUSHROOM_LEVEL_CURVES = {
+  maxHealth: { base: MUSHROOM.health, growth: 1.5 }, // 50 -> 75 -> 113
+  contactDamage: { base: MUSHROOM.contactDamage, growth: 1.5 }, // 10 -> 15 -> 23
+  expReward: { base: MUSHROOM.expReward, growth: 1.5 }, // 25 -> 38 -> 56
+  goldReward: { base: MUSHROOM.goldReward, growth: 1.5 }, // 10 -> 15 -> 23
+  walkSpeed: { base: MUSHROOM.walkSpeed, growth: 1.1 }, // 26 -> 28.6 -> 31.5 px/s
+} satisfies Record<string, GrowthCurve>;
+
+/**
+ * Random level for a newly spawned mushroom, inclusive of the range bounds and
+ * weighted so each level above `min` is `weightFalloff` times as likely as the
+ * one before it.
+ */
+export function randomMushroomLevel(): number {
+  const min = Math.max(1, Math.floor(MUSHROOM_LEVEL_SPAWN.min));
+  const max = Math.max(1, Math.floor(MUSHROOM_LEVEL_SPAWN.max));
+  if (max <= min) return min;
+  const falloff = Math.max(0, MUSHROOM_LEVEL_SPAWN.weightFalloff);
+  const weights: number[] = [];
+  let totalWeight = 0;
+  for (let level = min; level <= max; level++) {
+    const weight = Math.pow(falloff, level - min); // 1, falloff, falloff^2, ...
+    weights.push(weight);
+    totalWeight += weight;
+  }
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < weights.length; i++) {
+    roll -= weights[i];
+    if (roll < 0) return min + i;
+  }
+  return max;
+}
+
+/** Max HP of a mushroom at the given enemy level. */
+export function mushroomMaxHealth(level: number): number {
+  return curveValue(MUSHROOM_LEVEL_CURVES.maxHealth, level);
+}
+
+/** Player HP lost when a mushroom of the given level touches the hero. */
+export function mushroomContactDamage(level: number): number {
+  return curveValue(MUSHROOM_LEVEL_CURVES.contactDamage, level);
+}
+
+/** Total EXP dropped by a mushroom of the given level. */
+export function mushroomExpReward(level: number): number {
+  return curveValue(MUSHROOM_LEVEL_CURVES.expReward, level);
+}
+
+/** Gold awarded by a mushroom of the given level. */
+export function mushroomGoldReward(level: number): number {
+  return curveValue(MUSHROOM_LEVEL_CURVES.goldReward, level);
+}
+
+/** Patrol speed (px/s) of a mushroom at the given enemy level. */
+export function mushroomWalkSpeed(level: number): number {
+  return curveValueExact(MUSHROOM_LEVEL_CURVES.walkSpeed, level);
+}
 
 // Named colors shared with the sprite generator and manifest. Edit palette.json.
 export const COLORS = palette;
