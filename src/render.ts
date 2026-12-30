@@ -1021,7 +1021,8 @@ const GLYPHS: Record<string, string[]> = {
   t: ["010", "111", "010", "010", "011"],
 };
 
-const EXP_UNITS = [
+const COMPACT_UNITS = [
+  { threshold: 1_000_000_000_000_000, divisor: 1_000_000_000_000_000, suffix: "Q", padSingleDigit: true },
   { threshold: 1_000_000_000_000, divisor: 1_000_000_000_000, suffix: "t", padSingleDigit: true },
   { threshold: 1_000_000_000, divisor: 1_000_000_000, suffix: "b", padSingleDigit: true },
   { threshold: 1_000_000, divisor: 1_000_000, suffix: "m", padSingleDigit: true },
@@ -1029,18 +1030,18 @@ const EXP_UNITS = [
 ] as const;
 
 /**
- * Formats an EXP number for display using at most four digits, truncating
+ * Formats a number for display using at most four digits, truncating
  * (never rounding). Exact values are kept below 10,000; larger values use
- * k/m/b/t with the decimal placed as needed. Once m/b/t is reached, values
- * below 10 of that unit keep three decimals (1.000m, 1.000b, 1.000t);
+ * k/m/b/t/Q with the decimal placed as needed. Once m/b/t/Q is reached, values
+ * below 10 of that unit keep three decimals (1.000m, 1.000b, 1.000t, 1.000Q);
  * higher values omit trailing zeros.
  */
-export function formatExp(value: number): string {
+export function formatCompactNumber(value: number): string {
   const n = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  for (const unit of EXP_UNITS) {
+  for (const unit of COMPACT_UNITS) {
     if (n < unit.threshold) continue;
     const whole = Math.floor(n / unit.divisor);
-    // 1m-9.999m, 1b-9.999b and 1t-9.999t always show four digits (1.000m).
+    // 1m-9.999m, 1b-9.999b, 1t-9.999t and 1Q-9.999Q always show four digits.
     const padSingleDigit = unit.padSingleDigit && n < unit.divisor * 10;
     const places = padSingleDigit ? 3 : Math.max(0, 4 - String(whole).length);
     if (places === 0) return `${whole}${unit.suffix}`;
@@ -1284,8 +1285,20 @@ export function drawHud(
   const manaY = hpY + gap;
   drawHudBar(ctx, x, hpY, barW, barH, hp / maxHp, COLORS.wine);
   drawHudBar(ctx, x, manaY, barW, barH, mana / maxMana, manaColor);
-  drawPixelText(ctx, `${hp}/${maxHp}`, textX, hpY + 1, COLORS.white);
-  drawPixelText(ctx, `${mana}/${maxMana}`, textX, manaY + 1, manaTextColor);
+  drawPixelText(
+    ctx,
+    `${formatCompactNumber(hp)}/${formatCompactNumber(maxHp)}`,
+    textX,
+    hpY + 1,
+    COLORS.white,
+  );
+  drawPixelText(
+    ctx,
+    `${formatCompactNumber(mana)}/${formatCompactNumber(maxMana)}`,
+    textX,
+    manaY + 1,
+    manaTextColor,
+  );
 
   // EXP: a thin line across the bottom of the screen with the number inside it.
   const expBarW = VIEW_W - x * 2;
@@ -1307,7 +1320,7 @@ export function drawHud(
     ctx.fillStyle = `rgba(244, 244, 244, ${0.8 * flash})`;
     ctx.fillRect(x + 1, expY + 1, expBarW - 2, expBarH - 2);
   }
-  const expText = `${formatExp(exp)}/${formatExp(maxExp)}`;
+  const expText = `${formatCompactNumber(exp)}/${formatCompactNumber(maxExp)}`;
   drawPixelTextOutlined(
     ctx,
     expText,
@@ -1501,8 +1514,12 @@ export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: Level
     if (statT > 0) {
       const statSlide = Math.round((1 - statT) * 6);
       const lines: { text: string; color: string }[] = [];
-      if (effect.hpGain > 0) lines.push({ text: `MAX HP +${effect.hpGain}`, color: COLORS.ember });
-      if (effect.manaGain > 0) lines.push({ text: `MAX MANA +${effect.manaGain}`, color: COLORS.sky });
+      if (effect.hpGain > 0) {
+        lines.push({ text: `MAX HP +${formatCompactNumber(effect.hpGain)}`, color: COLORS.ember });
+      }
+      if (effect.manaGain > 0) {
+        lines.push({ text: `MAX MANA +${formatCompactNumber(effect.manaGain)}`, color: COLORS.sky });
+      }
       ctx.globalAlpha = fade * statT;
       lines.forEach((line, index) => {
         const lineX = Math.round((VIEW_W - pixelTextWidth(line.text)) / 2);
@@ -1578,21 +1595,33 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   const baseDamage = player.baseAttackDamage;
   const rows: { label: string; value: string; color: string }[] = [
     { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
-    { label: "HP", value: `${hp}/${maxHp}`, color: COLORS.ember },
-    { label: "MANA", value: `${mana}/${maxMana}`, color: COLORS.sky },
-    { label: "EXP", value: `${formatExp(exp)}/${formatExp(maxExp)}`, color: COLORS.gold },
+    {
+      label: "HP",
+      value: `${formatCompactNumber(hp)}/${formatCompactNumber(maxHp)}`,
+      color: COLORS.ember,
+    },
+    {
+      label: "MANA",
+      value: `${formatCompactNumber(mana)}/${formatCompactNumber(maxMana)}`,
+      color: COLORS.sky,
+    },
+    {
+      label: "EXP",
+      value: `${formatCompactNumber(exp)}/${formatCompactNumber(maxExp)}`,
+      color: COLORS.gold,
+    },
     {
       label: "SWORD DAMAGE",
       value: ATTACK.combo
-        .map((hit) => `${Math.floor(baseDamage * hit.damageMultiplier)}`)
+        .map((hit) => formatCompactNumber(Math.floor(baseDamage * hit.damageMultiplier)))
         .join("/"),
       color: COLORS.cream,
     },
     {
       label: "CHARGE DAMAGE",
       value: [
-        `${Math.floor(baseDamage * CHARGE_ATTACK.damageMultiplier)}`,
-        `${Math.floor(baseDamage * CHARGE_ATTACK.strongDamageMultiplier)}`,
+        formatCompactNumber(Math.floor(baseDamage * CHARGE_ATTACK.damageMultiplier)),
+        formatCompactNumber(Math.floor(baseDamage * CHARGE_ATTACK.strongDamageMultiplier)),
       ].join("/"),
       color: COLORS.gold,
     },
@@ -1841,9 +1870,12 @@ export function drawDevtoolsPanel(
   const maxMana = Math.max(1, Math.round(player.maxMana));
   const exp = Math.max(0, Math.round(player.exp));
   const maxExp = Math.max(1, player.expToNextLevel);
-  const expStats = `EXP ${formatExp(exp)}/${formatExp(maxExp)}`;
+  const expStats = `EXP ${formatCompactNumber(exp)}/${formatCompactNumber(maxExp)}`;
   drawPixelText(ctx, expStats, x + w - 10 - pixelTextWidth(expStats), y + 6, COLORS.gold);
-  const stats = `LV ${player.level}  HP ${hp}/${maxHp}  MANA ${mana}/${maxMana}  DMG ${player.baseAttackDamage}`;
+  const stats =
+    `LV ${player.level}  HP ${formatCompactNumber(hp)}/${formatCompactNumber(maxHp)}` +
+    `  MANA ${formatCompactNumber(mana)}/${formatCompactNumber(maxMana)}` +
+    `  DMG ${formatCompactNumber(player.baseAttackDamage)}`;
   drawPixelText(ctx, stats, x + w - 10 - pixelTextWidth(stats), y + 13, COLORS.mist);
 
   // Header divider.
@@ -2084,8 +2116,8 @@ export function drawGameOver(
     { label: "MAP", value: stats.mapName, color: COLORS.sky },
     { label: "LEVEL", value: `${stats.level}`, color: COLORS.gold },
     { label: "MONSTER KILLS", value: `${stats.kills}`, color: COLORS.ice },
-    { label: "EXP EARNED", value: `${stats.expEarned}`, color: COLORS.gold },
-    { label: "DAMAGE DEALT", value: `${stats.damageDealt}`, color: COLORS.ember },
+    { label: "EXP EARNED", value: formatCompactNumber(stats.expEarned), color: COLORS.gold },
+    { label: "DAMAGE DEALT", value: formatCompactNumber(stats.damageDealt), color: COLORS.ember },
     { label: "TIME PLAYED", value: timeText, color: COLORS.cream },
   ];
 

@@ -39,6 +39,7 @@ import {
   devtoolsMapOptionRects,
   clampDevtoolsScroll,
   drawDamageNumbers,
+  formatCompactNumber,
   drawLevelUpOverlay,
   drawLevelUpWorld,
   drawGameOver,
@@ -138,7 +139,7 @@ async function start(): Promise<void> {
     color: string,
     scale = 1,
   ): void => {
-    spawnFloatingText(x, y, `${amount}`, color, scale);
+    spawnFloatingText(x, y, formatCompactNumber(amount), color, scale);
   };
   const enemies: Mushroom[] = [];
   const orbs: ExpOrb[] = [];
