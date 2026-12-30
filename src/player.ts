@@ -444,13 +444,16 @@ export class Player {
     const mana = this.mana;
     this.pitFallDamageId += 1;
     this.lastPitFallDamage = applied;
-    this.respawn();
-    // Lethal fall damage counts as a death and restores full vitals; otherwise
-    // carry over the reduced HP and current mana.
-    if (remainingHealth > 0) {
-      this.health = remainingHealth;
-      this.mana = Math.min(this.maxMana, mana);
+    // Lethal fall damage is a death: leave the hero at 0 HP so the main loop
+    // can show the game over screen instead of respawning automatically.
+    if (remainingHealth <= 0) {
+      this.health = 0;
+      return;
     }
+    this.respawn();
+    // Carry over the reduced HP and current mana.
+    this.health = remainingHealth;
+    this.mana = Math.min(this.maxMana, mana);
   }
 
   /** Max HP at the current level. */

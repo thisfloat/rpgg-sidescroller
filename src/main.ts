@@ -39,7 +39,10 @@ import {
   drawDamageNumbers,
   drawLevelUpOverlay,
   drawLevelUpWorld,
+  drawGameOver,
+  gameOverRespawnRect,
   type DamageNumber,
+  type GameOverStats,
   type LevelUpEffect,
 } from "./render";
 
@@ -52,6 +55,11 @@ declare global {
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+/** True when the point (px, py) lies inside `rect`. */
+function pointInRect(px: number, py: number, rect: Rect): boolean {
+  return px >= rect.x && px < rect.x + rect.w && py >= rect.y && py < rect.y + rect.h;
 }
 
 /** Surface runtime crashes in both the console and the on-page status line. */
@@ -205,6 +213,24 @@ async function start(): Promise<void> {
   let showDebug = false;
   let showMenu = false;
   let showAdmin = false;
+  // Session totals shown on the game over screen (kept across respawns).
+  let totalExpEarned = 0;
+  let totalDamageDealt = 0;
+  // Game over state: the simulation pauses and the overlay waits for RESPAWN.
+  let gameOver = false;
+  let gameOverAge = 0;
+  let gameOverHover = false;
+  let gameOverStats: GameOverStats = {
+    mapName: MAP_NAMES[0],
+    level: 1,
+    kills: 0,
+    expEarned: 0,
+    damageDealt: 0,
+    timePlayed: 0,
+  };
+  // Brief delay before the respawn button/keys accept input so a death during
+  // a flurry of key presses doesn't skip the screen instantly.
+  const GAME_OVER_INPUT_DELAY = 0.3;
   // 0 selects the map dropdown; grid item `i` is selected as `i + 1`.
   let adminSelected = 0;
   let adminHover = -1;
@@ -321,6 +347,49 @@ async function start(): Promise<void> {
     const target = LEVELS[targetIndex];
     if (!target) return;
     enterLevel(targetIndex, target.spawn.x, target.spawn.y);
+  }
+
+  /** Freezes play and shows the game over screen with the run's stats. */
+  function triggerGameOver(): void {
+    if (gameOver) return;
+    gameOver = true;
+    gameOverAge = 0;
+    gameOverHover = false;
+    showMenu = false;
+    showAdmin = false;
+    mapDropdownOpen = false;
+    jumpLatch = false;
+    downLatch = false;
+    attackLatch = false;
+    dashLatch = false;
+    gameOverStats = {
+      mapName: MAP_NAMES[levelIndex] ?? "MAP 1",
+      level: player.level,
+      kills: player.kills,
+      expEarned: totalExpEarned,
+      damageDealt: totalDamageDealt,
+      timePlayed: elapsed,
+    };
+  }
+
+  /** RESPAWN button / confirm / reset: revive at the last safe ground. */
+  function respawnFromGameOver(): void {
+    if (!gameOver) return;
+    gameOver = false;
+    gameOverAge = 0;
+    gameOverHover = false;
+    // Release any enemies still swept along by a charged dash before resetting.
+    for (const enemy of chargeCarried) {
+      enemy.releaseChargeCarry(MUSHROOM.chargedKnockbackMultiplier);
+    }
+    chargeCarried.length = 0;
+    player.respawn();
+    damageNumbers.length = 0;
+    levelUps.length = 0;
+    shakeTime = 0;
+    hitLagTime = 0;
+    acc = 0;
+    camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
 
   restart();
@@ -471,6 +540,8 @@ async function start(): Promise<void> {
         highlightedIndex: mapDropdownHighlight,
       });
     } else if (showMenu) drawCharacterMenu(ctx, player);
+
+    if (gameOver) drawGameOver(ctx, gameOverStats, gameOverAge, gameOverHover);
   }
 
   function frame(now: number): void {
@@ -481,6 +552,24 @@ async function start(): Promise<void> {
     const adminMouseMoved = mouse.moved;
     mouse.clicked = false;
     mouse.moved = false;
+
+    // Game over: freeze the simulation and wait for RESPAWN (click or Enter/Space/R).
+    if (gameOver) {
+      gameOverAge += frameTime;
+      const respawnReady = gameOverAge >= GAME_OVER_INPUT_DELAY;
+      gameOverHover = respawnReady && pointInRect(mouse.x, mouse.y, gameOverRespawnRect());
+      canvas.style.cursor = gameOverHover ? "pointer" : "default";
+      if (respawnReady) {
+        const clickedRespawn = adminClick && gameOverHover;
+        if (clickedRespawn || input.wasPressed("confirm") || input.wasPressed("reset")) {
+          respawnFromGameOver();
+        }
+      }
+      input.endFrame();
+      render();
+      requestAnimationFrame(frame);
+      return;
+    }
 
     // The character menu (Tab) and admin panel (M) pause the simulation while open.
     if (input.wasPressed("admin")) {
@@ -508,16 +597,11 @@ async function start(): Promise<void> {
       const buttons = adminButtonRects(adminItems.length, adminScrollRow);
       const field = adminMapSelectRect();
       const optionRects = mapDropdownOpen ? adminMapOptionRects(MAP_NAMES.length) : [];
-      const inside = (rect: { x: number; y: number; w: number; h: number }): boolean =>
-        mouse.x >= rect.x &&
-        mouse.x < rect.x + rect.w &&
-        mouse.y >= rect.y &&
-        mouse.y < rect.y + rect.h;
-      const hoveredField = inside(field);
-      const hoveredOption = optionRects.findIndex((rect) => inside(rect));
+      const hoveredField = pointInRect(mouse.x, mouse.y, field);
+      const hoveredOption = optionRects.findIndex((rect) => pointInRect(mouse.x, mouse.y, rect));
       const hovered = mapDropdownOpen
         ? undefined
-        : buttons.find((btn) => inside(btn));
+        : buttons.find((btn) => pointInRect(mouse.x, mouse.y, btn));
       adminHover = hovered ? hovered.index : -1;
       adminMapHover = hoveredField;
       canvas.style.cursor = hovered || hoveredField || hoveredOption >= 0 ? "pointer" : "default";
@@ -656,6 +740,14 @@ async function start(): Promise<void> {
       player.update(FIXED_DT, stepInput, level);
       if (warpFlash > 0) warpFlash = Math.max(0, warpFlash - FIXED_DT);
 
+      // Lethal pit fall: the hero is left at 0 HP, so end the step and show game over.
+      if (player.health <= 0) {
+        triggerGameOver();
+        acc -= FIXED_DT;
+        steps++;
+        break;
+      }
+
       // Warp portals: stand in one and press Up (jump) to warp to the linked
       // level. After arriving on a portal the warp stays locked until you step
       // off it so you can't bounce straight back.
@@ -699,6 +791,7 @@ async function start(): Promise<void> {
           // White popup = damage dealt by the player; normal sword hits restore mana,
           // but the charged dash must not refuel itself.
           if (dealt > 0) {
+            totalDamageDealt += dealt;
             if (!player.isChargedDashing) player.restoreMana(ATTACK.manaOnHit);
             hitLagTime = ATTACK.hitLagTime;
             const damageScale = player.isChargedDashing
@@ -739,7 +832,15 @@ async function start(): Promise<void> {
           spawnDamage(player.x, player.y - PLAYER_SIZE.h - 4, dealt, COLORS.wine);
         }
         player.resolveBodyCollision(enemyBox, level);
-        if (player.health <= 0) player.respawn();
+        if (player.health <= 0) {
+          triggerGameOver();
+          break;
+        }
+      }
+      if (gameOver) {
+        acc -= FIXED_DT;
+        steps++;
+        break;
       }
 
       // Defeated enemies (by sword or by falling out of the world) start a
@@ -788,6 +889,7 @@ async function start(): Promise<void> {
           const prevMaxHealth = player.maxHealth;
           const prevMaxMana = player.maxMana;
           const gained = player.gainExp(orb.value);
+          totalExpEarned += orb.value;
           if (gained > 0) triggerLevelUp(prevLevel, prevMaxHealth, prevMaxMana);
           spawnFloatingText(orb.x, orb.y - 4, `+${orb.value}`, COLORS.gold);
           orbs.splice(i, 1);

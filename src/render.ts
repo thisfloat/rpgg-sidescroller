@@ -1872,6 +1872,211 @@ export function drawAdminPanel(
   );
 }
 
+// -------------------------------------------------------------- game over ---
+
+export interface GameOverStats {
+  /** Map label (e.g. "MAP 1") where the hero fell. */
+  mapName: string;
+  level: number;
+  kills: number;
+  /** Total EXP collected this session. */
+  expEarned: number;
+  /** Total damage dealt to enemies this session. */
+  damageDealt: number;
+  /** Seconds of active play before falling. */
+  timePlayed: number;
+}
+
+const GAME_OVER_PANEL = {
+  w: 220,
+  h: 170,
+  btnW: 120,
+  btnH: 23,
+} as const;
+
+// 13x14 pixel skull shown at the top of the game over panel.
+const SKULL_ICON = [
+  "...#######...",
+  "..#########..",
+  ".###########.",
+  "#############",
+  "###..###..###",
+  "###..###..###",
+  "#############",
+  "#####.#.#####",
+  ".#####.#####.",
+  "..#########..",
+  "...#######...",
+  "...#.#.#.#...",
+  "...#.#.#.#...",
+  "....#####....",
+];
+
+/** Screen-space rectangle of the game over respawn button (for mouse hit-testing). */
+export function gameOverRespawnRect(): AdminRect {
+  const { w, h, btnW, btnH } = GAME_OVER_PANEL;
+  return {
+    x: Math.round((VIEW_W - w) / 2) + Math.round((w - btnW) / 2),
+    y: Math.round((VIEW_H - h) / 2) + h - 34,
+    w: btnW,
+    h: btnH,
+  };
+}
+
+/**
+ * Draws the game over overlay over the dimmed, frozen scene: a skull, title,
+ * run stats and a RESPAWN button. `age` drives the fade/slide-in animation;
+ * `respawnHovered` highlights the button under the mouse.
+ */
+export function drawGameOver(
+  ctx: CanvasRenderingContext2D,
+  stats: GameOverStats,
+  age: number,
+  respawnHovered: boolean,
+): void {
+  const fade = Math.min(1, Math.max(0, age / 0.3));
+
+  // Dim + faint wine wash over the frozen game behind the panel.
+  ctx.fillStyle = `rgba(26, 28, 44, ${0.82 * fade})`;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = `rgba(177, 62, 83, ${0.08 * fade})`;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  const { w, h } = GAME_OVER_PANEL;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+  const pop = Math.min(1, Math.max(0, age / 0.25));
+  const slide = Math.round((1 - pop) ** 3 * -8);
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(0, slide);
+
+  // Drop shadow, then an ink / wine / ink pixel frame around a night-blue panel.
+  ctx.fillStyle = "rgba(14, 15, 26, 0.6)";
+  ctx.fillRect(x - 1, y + 1, w + 6, h + 6);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+  ctx.fillStyle = COLORS.wine;
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x, y, w, h);
+
+  // Skull icon with an ink drop shadow, 2x scale.
+  const skullScale = 2;
+  const skullW = SKULL_ICON[0].length * skullScale;
+  const skullX = x + Math.round((w - skullW) / 2);
+  const skullY = y + 8;
+  const skullColor = age < 0.12 ? COLORS.white : COLORS.mist;
+  for (const [ox, oy, color] of [
+    [skullScale, skullScale, COLORS.ink],
+    [0, 0, skullColor],
+  ] as const) {
+    ctx.fillStyle = color;
+    SKULL_ICON.forEach((line, row) => {
+      for (let col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(
+            skullX + col * skullScale + ox,
+            skullY + row * skullScale + oy,
+            skullScale,
+            skullScale,
+          );
+        }
+      }
+    });
+  }
+
+  // Title.
+  const title = "GAME OVER";
+  const titleScale = 2;
+  const titleX = x + Math.round((w - pixelTextWidth(title, titleScale)) / 2);
+  const titleY = y + 41;
+  drawPixelText(ctx, title, titleX + 1, titleY + 1, COLORS.shadow, null, titleScale);
+  drawPixelText(
+    ctx,
+    title,
+    titleX,
+    titleY,
+    age < 0.12 ? COLORS.white : COLORS.ember,
+    null,
+    titleScale,
+  );
+
+  // Header divider with a small ember diamond in the middle.
+  const cx = x + w / 2;
+  const headerLineY = y + 56;
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 14, headerLineY, w / 2 - 19, 1);
+  ctx.fillRect(cx + 5, headerLineY, w / 2 - 19, 1);
+  ctx.fillStyle = COLORS.ember;
+  ctx.fillRect(cx - 2, headerLineY, 4, 1);
+  ctx.fillRect(cx - 1, headerLineY - 1, 2, 3);
+
+  const seconds = Math.max(0, Math.floor(stats.timePlayed));
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  const timeText = `${mins}:${secs.toString().padStart(2, "0")}`;
+  const rows: { label: string; value: string; color: string }[] = [
+    { label: "MAP", value: stats.mapName, color: COLORS.sky },
+    { label: "LEVEL", value: `${stats.level}`, color: COLORS.gold },
+    { label: "MONSTER KILLS", value: `${stats.kills}`, color: COLORS.ice },
+    { label: "EXP EARNED", value: `${stats.expEarned}`, color: COLORS.gold },
+    { label: "DAMAGE DEALT", value: `${stats.damageDealt}`, color: COLORS.ember },
+    { label: "TIME PLAYED", value: timeText, color: COLORS.cream },
+  ];
+
+  // Stat rows: colored marker + label on the left, right-aligned value.
+  const statsW = 172;
+  const statsX = x + Math.round((w - statsW) / 2);
+  const labelX = statsX + 15;
+  const valueRight = statsX + statsW - 7;
+  const rowsTop = y + 64;
+  const rowGap = 11;
+  rows.forEach((row, index) => {
+    const rowY = rowsTop + index * rowGap;
+    ctx.fillStyle = "rgba(26, 28, 44, 0.55)";
+    ctx.fillRect(statsX, rowY - 2, statsW, 10);
+    ctx.fillStyle = row.color;
+    ctx.fillRect(statsX + 7, rowY + 1, 3, 3);
+    drawPixelText(ctx, row.label, labelX, rowY, COLORS.mist);
+    drawPixelText(ctx, row.value, valueRight - pixelTextWidth(row.value), rowY, row.color);
+  });
+
+  // Footer divider.
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 14, y + h - 39, w - 28, 1);
+
+  // RESPAWN button.
+  const btn = gameOverRespawnRect();
+  ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
+  ctx.fillRect(btn.x + 2, btn.y + 2, btn.w, btn.h);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(btn.x - 1, btn.y - 1, btn.w + 2, btn.h + 2);
+  ctx.fillStyle = respawnHovered ? COLORS.sky : COLORS.dusk;
+  ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+  ctx.fillStyle = respawnHovered ? COLORS.gold : COLORS.sky;
+  ctx.fillRect(btn.x, btn.y, btn.w, 1);
+  ctx.fillRect(btn.x, btn.y, 1, btn.h);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
+  ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
+  const label = "RESPAWN";
+  const labelScale = 2;
+  const btnLabelX = btn.x + Math.round((btn.w - pixelTextWidth(label, labelScale)) / 2);
+  const btnLabelY = btn.y + Math.round((btn.h - 5 * labelScale) / 2);
+  drawPixelText(ctx, label, btnLabelX, btnLabelY, COLORS.white, COLORS.ink, labelScale);
+
+  // Footer hint.
+  const hint = "ENTER OR CLICK TO RESPAWN";
+  const hintY = y + h - 8;
+  drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
+
+  ctx.restore();
+}
+
 // --------------------------------------------------------- damage numbers ---
 
 export interface DamageNumber {
