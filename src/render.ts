@@ -278,7 +278,7 @@ const SLASHES: readonly SlashStyle[] = [
   },
 ];
 
-// Charged dash slash: a huge gold crescent that covers the whole dash hitbox.
+// Full-size charged dash slash used by the strong post-finisher attack.
 const CHARGED_SLASH: SlashStyle = {
   originX: 2,
   originY: -12,
@@ -289,6 +289,15 @@ const CHARGED_SLASH: SlashStyle = {
   trail: 146 * DEG,
   maxThickness: 0.9,
   colors: [COLORS.white, COLORS.ice, COLORS.sky, COLORS.dusk],
+};
+
+// Normal (blue) charged attack: the same crescent at 75% size/height.
+const NORMAL_CHARGED_SLASH: SlashStyle = {
+  ...CHARGED_SLASH,
+  originX: 1.5,
+  originY: -9,
+  innerRadius: 6.75,
+  outerRadius: 21.75,
 };
 
 // The stronger post-finisher charged attack shares the charged slash shape but
@@ -417,7 +426,7 @@ export function drawCharge(ctx: CanvasRenderingContext2D, player: Player): void 
 }
 
 /**
- * Draws the lingering gold damage corridor left by a charged dash as a
+ * Draws the lingering damage corridor left by a charged dash as a
  * forward-curving crescent rather than a box. Its profile is the charged sword
  * swipe's own arc (same shoulder origin, radii and angle range), swept along
  * the whole dash path: the end cap is the exact swipe curve at the hero's
@@ -432,31 +441,33 @@ export function drawChargedWake(ctx: CanvasRenderingContext2D, player: Player): 
     const fade = 1 - t;
     const dir = wake.facing;
     const strong = wake.strong;
+    const slash = strong ? CHARGED_SLASH : NORMAL_CHARGED_SLASH;
+    const hitbox = strong ? CHARGE_ATTACK.hitbox : CHARGE_ATTACK.normalHitbox;
     const heroFeetY = Math.round(wake.y);
-    const top = heroFeetY - CHARGE_ATTACK.hitbox.top;
-    const bottom = heroFeetY - CHARGE_ATTACK.hitbox.bottom - 1;
+    const top = heroFeetY - hitbox.top;
+    const bottom = heroFeetY - hitbox.bottom - 1;
     const height = bottom - top + 1;
     const scroll = wake.age * 190 * dir;
 
     // Sample the charged slash crescent itself row by row in hero-local pixels
-    // (fx relative to center, fy relative to feet), using CHARGED_SLASH's exact
+    // (fx relative to center, fy relative to feet), using the slash's exact
     // polar test so the corridor's curve matches the sword swipe pixel for pixel.
     const localRows: ({ min: number; max: number } | null)[] = [];
     let localMin = Infinity;
     let localMax = -Infinity;
-    const slashFxMin = Math.floor(CHARGED_SLASH.originX - CHARGED_SLASH.outerRadius);
-    const slashFxMax = Math.ceil(CHARGED_SLASH.originX + CHARGED_SLASH.outerRadius);
+    const slashFxMin = Math.floor(slash.originX - slash.outerRadius);
+    const slashFxMax = Math.ceil(slash.originX + slash.outerRadius);
     for (let y = top; y <= bottom; y++) {
       const fy = y - heroFeetY;
       let min = Infinity;
       let max = -Infinity;
       for (let fx = slashFxMin; fx <= slashFxMax; fx++) {
-        const dx = fx - CHARGED_SLASH.originX;
-        const dy = fy - CHARGED_SLASH.originY;
+        const dx = fx - slash.originX;
+        const dy = fy - slash.originY;
         const r2 = dx * dx + dy * dy;
-        if (r2 < CHARGED_SLASH.innerRadius ** 2 || r2 > CHARGED_SLASH.outerRadius ** 2) continue;
+        if (r2 < slash.innerRadius ** 2 || r2 > slash.outerRadius ** 2) continue;
         const angle = Math.atan2(dy, dx);
-        if (angle < CHARGED_SLASH.startAngle || angle > CHARGED_SLASH.endAngle) continue;
+        if (angle < slash.startAngle || angle > slash.endAngle) continue;
         if (fx < min) min = fx;
         if (fx > max) max = fx;
       }
@@ -614,7 +625,7 @@ export function drawSlash(ctx: CanvasRenderingContext2D, player: Player): void {
   const style = charged
     ? strong
       ? STRONG_CHARGED_SLASH
-      : CHARGED_SLASH
+      : NORMAL_CHARGED_SLASH
     : (SLASHES[player.comboStep] ?? SLASHES[0]);
   const attackTime = charged ? player.chargedDashTime : player.attackTime;
   const u = clamp01((attackTime - step.activeStart) / (step.activeEnd - step.activeStart));
@@ -1254,12 +1265,18 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
     { label: "EXP", value: `${exp}/${maxExp}`, color: COLORS.gold },
     {
       label: "SWORD DAMAGE",
+      value: ATTACK.combo
+        .map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`)
+        .join("/"),
+      color: COLORS.cream,
+    },
+    {
+      label: "CHARGE DAMAGE",
       value: [
-        ...ATTACK.combo.map((hit) => `${Math.floor(ATTACK.damage * hit.damageMultiplier)}`),
         `${Math.floor(ATTACK.damage * CHARGE_ATTACK.damageMultiplier)}`,
         `${Math.floor(ATTACK.damage * CHARGE_ATTACK.strongDamageMultiplier)}`,
       ].join("/"),
-      color: COLORS.cream,
+      color: COLORS.gold,
     },
     { label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice },
   ];

@@ -86,15 +86,16 @@ export const ATTACK = {
 
 // Charged dash attack: hold the attack button until the charge is full and the
 // gravity-free dash strike fires automatically. A normal charge takes 1.5x the
-// base time and deals 300% damage; right after combo hit 3 a short window lets
-// you start a strong charge that takes 0.5x the base time and deals 500% damage.
+// base time and deals 300% damage; holding the third combo attack (or pressing
+// during hit 3 / shortly after it) starts a strong charge that takes 0.5x the
+// base time and deals 500% damage.
 export const CHARGE_ATTACK = {
   chargeTime: 0.6, // base s the attack button must be held before the dash fires
   normalChargeTimeMultiplier: 1.5, // normal charged attack charge time = 1.5x base (0.9 s)
-  strongChargeTimeMultiplier: 0.5, // strong post-finisher charge time = 0.5x base (0.3 s)
+  strongChargeTimeMultiplier: 0.25, // strong charge time = 0.25x base (0.15 s)
   strongChargeWindow: 0.6, // s after combo hit 3 ends where a press starts a strong charge
   chargeAnimDelay: 0.2, // s of holding before normal charge sparks appear (hides them on normal taps)
-  strongChargeAnimDelay: 0.1, // s of holding before strong charge sparks appear
+  strongChargeAnimDelay: 0.1, // s of holding before strong charge sparks appear (hides them on spam taps)
   manaCost: 25, // mana spent when the charged dash fires; needs this much to start charging
   noManaDelay: 0.2, // s the attack button must be held before a denied charge shows feedback
   noManaFlashTime: 0.45, // s the "NO MANA" popup and HUD mana-bar flash last after a denied charge
@@ -104,6 +105,14 @@ export const CHARGE_ATTACK = {
   dashSpeed: 133, // px/s while charged-dashing -> ~24 px total (1.5 tiles)
   activeStart: 0.01, // s from dash start when the blade starts hitting
   activeEnd: 0.17, // s from dash start when the blade stops hitting
+  // Normal (blue) charged attack: 75% the size/height of the strong one.
+  normalHitbox: {
+    near: 0, // px in front of the player's center
+    far: 25.5, // 75% of the strong reach
+    top: 24, // 75% of the strong height
+    bottom: 0, // px above the feet
+  },
+  // Strong (post-finisher) charged attack keeps the full-size hitbox.
   hitbox: {
     near: 0, // px in front of the player's center
     far: 34, // px in front of the player's center (wider than the finisher)

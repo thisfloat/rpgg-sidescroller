@@ -105,6 +105,8 @@ export class Player {
   chargeTimer = 0;
   /** True while charging / dashing the stronger charged attack unlocked after combo hit 3. */
   strongCharge = false;
+  /** True when a held charge must wait for combo hit 3 to finish before building. */
+  chargeWaitsForFinisher = false;
   /** Seconds left in the window after combo hit 3 where a press starts a strong charge. */
   strongChargeWindowTimer = 0;
   /** Seconds elapsed in the current charged dash attack (0 when not charged-dashing). */
@@ -202,15 +204,25 @@ export class Player {
     return this.chargedDashing && this.strongCharge;
   }
 
-  /** True during the window (including hit 3 itself) where a press starts a strong charge. */
+  /**
+   * True when a press should start a strong charge: during hit 3, on a press
+   * that queues/starts hit 3 (the third combo press), or shortly after hit 3.
+   */
   get isStrongChargeWindow(): boolean {
+    if (this.strongChargeWindowTimer > 0) return true;
+    if (this.attacking) {
+      return (
+        this.comboStep === this.comboLength - 1 ||
+        this.comboStep === this.comboLength - 2
+      );
+    }
     return (
-      this.strongChargeWindowTimer > 0 ||
-      (this.attacking && this.comboStep === this.comboLength - 1)
+      this.comboResetTimer > 0 &&
+      (this.comboStep + 1) % this.comboLength === this.comboLength - 1
     );
   }
 
-  /** Charge time for the type currently being built (normal = 1.5x, strong = 0.5x base). */
+  /** Charge time for the type currently being built (normal = 1.5x, strong = 0.25x base). */
   get chargeDuration(): number {
     const multiplier = this.strongCharge
       ? CHARGE_ATTACK.strongChargeTimeMultiplier
@@ -223,7 +235,7 @@ export class Player {
     const delay = this.strongCharge
       ? CHARGE_ATTACK.strongChargeAnimDelay
       : CHARGE_ATTACK.chargeAnimDelay;
-    return this.charging && this.chargeTimer >= delay;
+    return this.charging && !this.chargeWaitsForFinisher && this.chargeTimer >= delay;
   }
 
   /** Charge progress from 0 to 1. */
@@ -233,7 +245,22 @@ export class Player {
 
   /** True once the charge is full and the charged dash is about to fire. */
   get isChargeReady(): boolean {
-    return this.charging && this.chargeTimer >= this.chargeDuration;
+    return (
+      this.charging &&
+      !this.chargeWaitsForFinisher &&
+      this.chargeTimer >= this.chargeDuration
+    );
+  }
+
+  /** True when an attack press right now resolves into combo hit 3. */
+  private get pressPlaysFinisher(): boolean {
+    if (this.attacking) {
+      return this.comboStep >= this.comboLength - 2;
+    }
+    return (
+      this.comboResetTimer > 0 &&
+      (this.comboStep + 1) % this.comboLength === this.comboLength - 1
+    );
   }
 
   /** True while the charged dash attack is travelling forward. */
@@ -288,7 +315,9 @@ export class Player {
   get attackHitbox(): Rect | null {
     if (!this.isAttackActive) return null;
     const { near, far, top, bottom } = this.chargedDashing
-      ? CHARGE_ATTACK.hitbox
+      ? this.strongCharge
+        ? CHARGE_ATTACK.hitbox
+        : CHARGE_ATTACK.normalHitbox
       : this.attackDef.hitbox;
     return {
       x: this.facing === 1 ? this.x + near : this.x - far,
@@ -311,6 +340,7 @@ export class Player {
     this.comboStep = 0;
     this.chargeTimer = 0;
     this.strongCharge = false;
+    this.chargeWaitsForFinisher = false;
     this.strongChargeWindowTimer = 0;
     this.chargedDashTime = 0;
     this.noManaFlashTimer = 0;
@@ -438,6 +468,7 @@ export class Player {
     this.charging = false;
     this.chargeTimer = 0;
     this.strongCharge = false;
+    this.chargeWaitsForFinisher = false;
     this.strongChargeWindowTimer = 0;
     this.chargedDashing = false;
     this.chargedDashTime = 0;
@@ -501,6 +532,9 @@ export class Player {
         this.charging = true;
         this.chargeTimer = 0;
         this.strongCharge = this.isStrongChargeWindow;
+        // Holding the third combo attack lets hit 3 play out first; the strong
+        // charge only begins building once the finisher finishes.
+        this.chargeWaitsForFinisher = this.pressPlaysFinisher;
         this.noManaHolding = false;
         this.noManaHoldTimer = 0;
       } else {
@@ -527,7 +561,7 @@ export class Player {
     if (this.charging) {
       if (!controllable || !input.attackHeld) {
         this.cancelCharge();
-      } else {
+      } else if (!this.chargeWaitsForFinisher) {
         const chargeDuration = this.chargeDuration;
         this.chargeTimer = Math.min(chargeDuration, this.chargeTimer + dt);
         if (this.chargeTimer >= chargeDuration && !this.dashing) {
@@ -573,6 +607,8 @@ export class Player {
           this.comboStep = 0;
           this.comboResetTimer = 0;
           this.attackRestartDelay = ATTACK.restartDelay;
+          // Held third-attack charge starts building only now that hit 3 is over.
+          this.chargeWaitsForFinisher = false;
           // Briefly after hit 3, pressing/holding attack activates the strong charge.
           this.strongChargeWindowTimer = CHARGE_ATTACK.strongChargeWindow;
         } else if (this.attackBuffer > 0) {
@@ -777,6 +813,7 @@ export class Player {
     this.charging = false;
     this.chargeTimer = 0;
     this.strongCharge = false;
+    this.chargeWaitsForFinisher = false;
   }
 
   /** Fire a full charge as a forward dash strike aimed toward `dir` / facing. */
