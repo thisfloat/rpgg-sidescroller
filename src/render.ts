@@ -1375,6 +1375,8 @@ export interface DamageNumber {
   age: number;
   life: number;
   vy: number;
+  /** Font scale (1 = normal size). */
+  scale?: number;
 }
 
 /**
@@ -1384,9 +1386,11 @@ export interface DamageNumber {
  */
 export function drawDamageNumbers(ctx: CanvasRenderingContext2D, numbers: DamageNumber[]): void {
   for (const number of numbers) {
-    const x = Math.round(number.x - pixelTextWidth(number.text) / 2);
-    const y = Math.round(number.y);
-    drawPixelText(ctx, number.text, x, y, number.color);
+    const scale = number.scale ?? 1;
+    const x = Math.round(number.x - pixelTextWidth(number.text, scale) / 2);
+    // Keep the text vertically centered on the same point as an unscaled popup.
+    const y = Math.round(number.y - 2.5 * (scale - 1));
+    drawPixelText(ctx, number.text, x, y, number.color, COLORS.ink, scale);
   }
 }
 

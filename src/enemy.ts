@@ -104,9 +104,10 @@ export class Mushroom {
   }
 
   /**
-   * Apply sword damage. Returns the HP actually lost (0 if this swing already
-   * hit or the mushroom is dead) so the caller can show the damage number.
-   * Non-lethal hits knock it away from `fromX` and briefly stagger it.
+   * Apply sword damage. Returns the full incoming damage (0 if this swing
+   * already hit or the mushroom is dead) so the caller can show the damage
+   * number, even when the hit overkills. Non-lethal hits knock it away from
+   * `fromX` and briefly stagger it.
    */
   takeHit(damage: number, fromX: number, attackId: number): number {
     if (this.state === "dead" || this.lastAttackId === attackId) return 0;
@@ -120,7 +121,7 @@ export class Mushroom {
       this.deadTimer = 0;
       this.vx = 0;
       this.vy = 0;
-      return applied;
+      return damage;
     }
     const dir = this.x >= fromX ? 1 : -1;
     this.state = "hurt";
@@ -130,7 +131,7 @@ export class Mushroom {
     this.vx = dir * MUSHROOM.hurtKnockbackX;
     this.vy = MUSHROOM.hurtKnockbackY;
     this.onGround = false;
-    return applied;
+    return damage;
   }
 
   /**

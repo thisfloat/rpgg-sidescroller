@@ -99,11 +99,23 @@ async function start(): Promise<void> {
   const sky = makeSky();
   const level = LEVEL;
   const damageNumbers: DamageNumber[] = [];
-  const spawnFloatingText = (x: number, y: number, text: string, color: string): void => {
-    damageNumbers.push({ x, y, text, color, age: 0, life: 0.55, vy: -24 });
+  const spawnFloatingText = (
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale = 1,
+  ): void => {
+    damageNumbers.push({ x, y, text, color, age: 0, life: 0.55, vy: -24, scale });
   };
-  const spawnDamage = (x: number, y: number, amount: number, color: string): void => {
-    spawnFloatingText(x, y, `-${amount}`, color);
+  const spawnDamage = (
+    x: number,
+    y: number,
+    amount: number,
+    color: string,
+    scale = 1,
+  ): void => {
+    spawnFloatingText(x, y, `-${amount}`, color, scale);
   };
   const enemies: Mushroom[] = [];
   const orbs: ExpOrb[] = [];
@@ -399,7 +411,14 @@ async function start(): Promise<void> {
           if (dealt > 0) {
             if (!player.isChargedDashing) player.restoreMana(ATTACK.manaOnHit);
             hitLagTime = ATTACK.hitLagTime;
-            spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white);
+            const damageScale = player.isChargedDashing
+              ? player.isStrongChargedDash
+                ? 1.4
+                : 1.2
+              : player.comboStep === player.comboLength - 1
+                ? 1.2
+                : 1;
+            spawnDamage(enemy.x, enemy.y - enemy.height - 3, dealt, COLORS.white, damageScale);
             if (player.isChargedDashing && !enemy.isDead) {
               enemy.startChargeCarry(player.x, player.facing);
               chargeCarried.push(enemy);
