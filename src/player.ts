@@ -427,7 +427,8 @@ export class Player {
 
   /**
    * Add experience, levelling up (and carrying over the remainder) as needed.
-   * Returns how many levels were gained so callers can play the level-up celebration.
+   * Levelling up refills HP and mana to their new maximums. Returns how many
+   * levels were gained so callers can play the level-up celebration.
    */
   gainExp(amount: number): number {
     let gained = 0;
@@ -436,6 +437,10 @@ export class Player {
       this.exp -= this.expToNextLevel;
       this.level += 1;
       gained += 1;
+    }
+    if (gained > 0) {
+      this.health = this.maxHealth;
+      this.mana = this.maxMana;
     }
     return gained;
   }
