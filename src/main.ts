@@ -10,7 +10,7 @@ import {
   VIEW_W,
 } from "./config";
 import { Input } from "./input";
-import { LEVEL, Level } from "./level";
+import { LEVELS, Level, Portal } from "./level";
 import { Player, type Rect } from "./player";
 import { Mushroom } from "./enemy";
 import { ExpOrb, spawnExpOrbs } from "./pickup";
@@ -27,6 +27,8 @@ import {
   drawDashTrail,
   drawEnemies,
   drawExpOrbs,
+  drawPortals,
+  drawPortalPrompt,
   drawHud,
   drawCharacterMenu,
   drawAdminPanel,
@@ -101,8 +103,10 @@ async function start(): Promise<void> {
   const player = new Player();
   const camera = new Camera();
   const sky = makeSky();
-  const level = LEVEL;
-  const minimap = makeMinimap(level);
+  // Maps never change after load, so pre-render each minimap once.
+  const minimaps = LEVELS.map((lvl) => makeMinimap(lvl));
+  let level = LEVELS[0];
+  let minimap = minimaps[0];
   const damageNumbers: DamageNumber[] = [];
   const spawnFloatingText = (
     x: number,
@@ -156,15 +160,13 @@ async function start(): Promise<void> {
     }
     shakeTime = LEVEL_UP.shakeTime;
   };
-  const enemySlots = level.enemySpawns.map((spawn, index) => ({
-    index,
-    x: spawn.x,
-    y: spawn.y,
-    /** Countdowns (seconds) for queued respawns at this spawn point. */
-    respawnTimers: [] as number[],
-    /** True once the bonus second mushroom has been queued after the first respawn. */
-    extraQueued: false,
-  }));
+  let enemySlots: {
+    index: number;
+    x: number;
+    y: number;
+    respawnTimers: number[];
+    extraQueued: boolean;
+  }[] = [];
   const spawnEnemy = (slotIndex: number): void => {
     const slot = enemySlots[slotIndex];
     const enemy = new Mushroom();
@@ -174,14 +176,27 @@ async function start(): Promise<void> {
   };
   const resetEnemies = (): void => {
     enemies.length = 0;
-    for (const slot of enemySlots) {
-      slot.respawnTimers.length = 0;
-      slot.extraQueued = false;
-    }
+    enemySlots = level.enemySpawns.map((spawn, index) => ({
+      index,
+      x: spawn.x,
+      y: spawn.y,
+      /** Countdowns (seconds) for queued respawns at this spawn point. */
+      respawnTimers: [],
+      /** True once the bonus second mushroom has been queued after the first respawn. */
+      extraQueued: false,
+    }));
     for (let i = 0; i < enemySlots.length; i++) spawnEnemy(i);
   };
   resetEnemies();
-  window.__game = { player, camera, level, enemies, orbs };
+  window.__game = {
+    player,
+    camera,
+    get level() {
+      return level;
+    },
+    enemies,
+    orbs,
+  };
 
   let showDebug = false;
   let showMenu = false;
@@ -193,6 +208,12 @@ async function start(): Promise<void> {
   const adminItems: { label: string; run: () => void }[] = [
     { label: "LEVEL -1", run: () => player.setLevel(player.level - 1) },
     { label: "LEVEL +1", run: () => player.setLevel(player.level + 1) },
+    {
+      get label() {
+        return player.isFlying ? "FLIGHT: ON" : "FLIGHT: OFF";
+      },
+      run: () => player.toggleFlight(),
+    },
   ];
   const mouse = { x: -1, y: -1, clicked: false };
   const updateMouse = (e: MouseEvent): void => {
@@ -217,9 +238,20 @@ async function start(): Promise<void> {
   let hitLagTime = 0;
   let lastNoManaAttemptId = 0;
   let lastPitFallDamageId = 0;
+  let warpFlash = 0;
+  // True after a warp until the player steps off the arrival portal, so the
+  // destination portal doesn't immediately bounce them back.
+  let warpLocked = false;
+  const WARP_FLASH_TIME = 0.35;
 
   function cameraTarget() {
     return { x: player.x, y: player.y - PLAYER_SIZE.h / 2, facing: player.facing };
+  }
+
+  /** Portal currently overlapping the hero, if any. */
+  function portalAtPlayer(): Portal | undefined {
+    const box = player.hitbox;
+    return level.portals.find((portal) => rectsOverlap(box, portal));
   }
 
   function restart(): void {
@@ -231,8 +263,31 @@ async function start(): Promise<void> {
     chargeCarried.length = 0;
     shakeTime = 0;
     hitLagTime = 0;
+    warpFlash = 0;
+    warpLocked = false;
     camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
   }
+
+  /** Warps the hero through `portal`, keeping their stats and gear. */
+  function warpTo(portal: Portal): void {
+    const target = LEVELS[portal.targetLevel];
+    if (!target) return;
+    level = target;
+    minimap = minimaps[portal.targetLevel] ?? makeMinimap(target);
+    player.teleport(portal.targetX, portal.targetY);
+    player.facing = portal.targetX > level.pixelWidth / 2 ? -1 : 1;
+    resetEnemies();
+    orbs.length = 0;
+    damageNumbers.length = 0;
+    levelUps.length = 0;
+    chargeCarried.length = 0;
+    shakeTime = 0;
+    hitLagTime = 0;
+    warpFlash = WARP_FLASH_TIME;
+    warpLocked = true;
+    camera.snap(cameraTarget(), level.pixelWidth, level.pixelHeight);
+  }
+
   restart();
 
   function render(): void {
@@ -252,6 +307,7 @@ async function start(): Promise<void> {
     ctx.save();
     ctx.translate(-camX, -camY);
     drawTiles(ctx, level, camX, camY);
+    drawPortals(ctx, level, elapsed);
     drawChargedWake(ctx, player);
     const respawnPreviews = enemySlots.flatMap((slot) =>
       slot.respawnTimers
@@ -304,9 +360,22 @@ async function start(): Promise<void> {
     }
     drawCharge(ctx, player);
     drawSlash(ctx, player);
+    // "Press Up" keycap prompt while standing in an unlocked warp portal.
+    if (!warpLocked && portalAtPlayer()) {
+      drawPortalPrompt(ctx, player, elapsed);
+    }
     drawLevelUpWorld(ctx, levelUps);
     drawDamageNumbers(ctx, damageNumbers);
     ctx.restore();
+
+    // Brief pale icy flash when stepping through a warp portal.
+    if (warpFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, warpFlash / WARP_FLASH_TIME) * 0.4;
+      ctx.fillStyle = COLORS.ice;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.restore();
+    }
 
     drawHud(ctx, player, level, minimap, activeLevelUp ? activeLevelUp.age : null);
     drawLevelUpOverlay(ctx, levelUps);
@@ -339,6 +408,16 @@ async function start(): Promise<void> {
         ctx.fillRect(sx, sy, sword.w, sword.h);
         ctx.strokeStyle = "#ffcd75";
         ctx.strokeRect(sx + 0.5, sy + 0.5, sword.w - 1, sword.h - 1);
+      }
+      // Portal warp boxes
+      for (const portal of level.portals) {
+        ctx.strokeStyle = "#73eff7";
+        ctx.strokeRect(
+          Math.round(portal.x) - camX + 0.5,
+          Math.round(portal.y) - camY + 0.5,
+          portal.w - 1,
+          portal.h - 1,
+        );
       }
       // Camera deadzone (where the player can move before the camera follows)
       ctx.strokeStyle = "#73eff7";
@@ -437,6 +516,7 @@ async function start(): Promise<void> {
     const left = input.isDown("left");
     const right = input.isDown("right");
     const jumpHeld = input.isDown("jump");
+    const downHeld = input.isDown("down");
     const attackHeld = input.isDown("attack");
 
     let steps = 0;
@@ -456,6 +536,7 @@ async function start(): Promise<void> {
         right,
         jumpHeld,
         jumpPressed: jumpLatch,
+        downHeld,
         downPressed: downLatch,
         attackPressed: attackLatch,
         attackHeld,
@@ -466,6 +547,21 @@ async function start(): Promise<void> {
       attackLatch = false;
       dashLatch = false;
       player.update(FIXED_DT, stepInput, level);
+      if (warpFlash > 0) warpFlash = Math.max(0, warpFlash - FIXED_DT);
+
+      // Warp portals: stand in one and press Up (jump) to warp to the linked
+      // level. After arriving on a portal the warp stays locked until you step
+      // off it so you can't bounce straight back.
+      const portal = portalAtPlayer();
+      if (!portal) {
+        warpLocked = false;
+      } else if (!warpLocked && stepInput.jumpPressed) {
+        warpTo(portal);
+        acc -= FIXED_DT;
+        steps++;
+        continue;
+      }
+
       if (player.noManaAttemptId !== lastNoManaAttemptId) {
         lastNoManaAttemptId = player.noManaAttemptId;
         spawnFloatingText(player.x, player.y - PLAYER_SIZE.h - 8, "NO MANA", COLORS.slate);
@@ -523,6 +619,8 @@ async function start(): Promise<void> {
       // live body pushes the player out so you can't walk through enemies.
       for (const enemy of enemies) {
         if (enemy.isDead) continue;
+        // Admin flight passes freely through enemies without contact damage.
+        if (player.isFlying) continue;
         // The charged dash is a momentum strike: it passes through enemies
         // without taking contact damage or getting shoved out of the dash.
         if (player.isChargedDashing || !enemy.canHurtPlayer) continue;

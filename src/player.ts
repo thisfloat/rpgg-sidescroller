@@ -2,6 +2,7 @@ import {
   ATTACK,
   CHARGE_ATTACK,
   DASH,
+  FLIGHT,
   PHYSICS,
   PLAYER_SIZE,
   PLAYER_VITALS,
@@ -18,6 +19,7 @@ export interface PlayerInput {
   right: boolean;
   jumpHeld: boolean;
   jumpPressed: boolean;
+  downHeld: boolean;
   downPressed: boolean;
   attackPressed: boolean;
   attackHeld: boolean;
@@ -146,6 +148,8 @@ export class Player {
   invulnTimer = 0;
   /** Seconds left showing the red "took damage" silhouette flash. */
   flashTimer = 0;
+  /** Admin flight mode: free movement ignoring gravity and tiles; attacking cancels it. */
+  flying = false;
 
   private hurtTimer = 0;
   private coyote = 0;
@@ -184,6 +188,33 @@ export class Player {
 
   get isAttacking(): boolean {
     return this.attacking || this.chargedDashing;
+  }
+
+  get isFlying(): boolean {
+    return this.flying;
+  }
+
+  /** Enable/disable admin flight mode, dropping any attack or dash in progress. */
+  setFlying(enabled: boolean): void {
+    if (this.flying === enabled) return;
+    this.flying = enabled;
+    this.vx = 0;
+    this.vy = 0;
+    this.onGround = false;
+    this.jumping = false;
+    this.dashing = false;
+    this.dashTime = 0;
+    this.dashBuffer = 0;
+    this.chargedDashing = false;
+    this.chargedDashTime = 0;
+    this.finishChargedWake();
+    this.cancelAttack();
+    this.dropTimer = 0;
+    this.airDashUsed = false;
+  }
+
+  toggleFlight(): void {
+    this.setFlying(!this.flying);
   }
 
   get isDashing(): boolean {
@@ -334,7 +365,21 @@ export class Player {
     };
   }
 
+  /** Full spawn: resets motion, refills vitals and turns flight mode off. */
   spawnAt(x: number, y: number): void {
+    this.resetKinematics(x, y);
+    this.health = this.maxHealth;
+    this.mana = this.maxMana;
+    this.flying = false;
+  }
+
+  /** Move to a new spot (warp portal) keeping current vitals and flight mode. */
+  teleport(x: number, y: number): void {
+    this.resetKinematics(x, y);
+  }
+
+  /** Clear movement, combat and transient effect state at (x, y). */
+  private resetKinematics(x: number, y: number): void {
     this.x = x;
     this.y = y;
     this.vx = 0;
@@ -358,8 +403,6 @@ export class Player {
     this.chargedDashWakes = [];
     this.currentChargedWake = null;
     this.justRespawned = false;
-    this.health = this.maxHealth;
-    this.mana = this.maxMana;
     this.invulnTimer = 0;
     this.flashTimer = 0;
     this.hurtTimer = 0;
@@ -538,6 +581,14 @@ export class Player {
       const oldest = this.chargedDashWakes[0];
       if (oldest.endedAge === null || oldest.age < oldest.endedAge + oldest.life) break;
       this.chargedDashWakes.shift();
+    }
+
+    // ---- admin flight mode: free movement anywhere in the map ------------------
+    // Attacking cancels flight and falls through into the normal swing below.
+    if (this.flying && input.attackPressed) this.setFlying(false);
+    if (this.flying) {
+      this.updateFlight(dt, input, level);
+      return;
     }
 
     // ---- facing + dash + sword attack -------------------------------------------
@@ -806,6 +857,31 @@ export class Player {
     else if (this.attacking) this.state = "attack";
     else if (!this.onGround) this.state = this.vy < 0 ? "jump" : "fall";
     else if (Math.abs(this.vx) > 8) this.state = "run";
+    else this.state = "idle";
+  }
+
+  /** Free 8-way flight: arrow keys move horizontally, jump ascends, down descends. */
+  private updateFlight(dt: number, input: PlayerInput, level: Level): void {
+    const speedX = PHYSICS.runSpeed * FLIGHT.horizontalSpeedMultiplier;
+    const speedY = PHYSICS.runSpeed * FLIGHT.verticalSpeedMultiplier;
+    const dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const dy = (input.downHeld ? 1 : 0) - (input.jumpHeld ? 1 : 0);
+    if (dx !== 0) this.facing = dx > 0 ? 1 : -1;
+    this.vx = dx * speedX;
+    this.vy = dy * speedY;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Stay inside the map bounds; flying never falls into pits or out of the world.
+    const half = this.halfW;
+    this.x = Math.min(Math.max(this.x, half), Math.max(half, level.pixelWidth - half));
+    this.y = Math.min(Math.max(this.y, this.height), Math.max(this.height, level.pixelHeight));
+
+    this.onGround = false;
+    this.jumping = false;
+    if (dy < 0) this.state = "jump";
+    else if (dy > 0) this.state = "fall";
+    else if (dx !== 0) this.state = "run";
     else this.state = "idle";
   }
 

@@ -135,6 +135,13 @@ export const DASH = {
   afterimageLife: 0.18, // s each afterimage takes to fade out
 } as const;
 
+// Admin flight mode: free movement in any direction, ignoring gravity and tiles.
+// Attacking cancels flight.
+export const FLIGHT = {
+  horizontalSpeedMultiplier: 4, // 4x run speed left/right
+  verticalSpeedMultiplier: 2, // 2x run speed up/down
+} as const;
+
 // Collision box of the player (the sprite itself is 32x24, anchored bottom-center).
 export const PLAYER_SIZE = { w: 10, h: 20 } as const;
 

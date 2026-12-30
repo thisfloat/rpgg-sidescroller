@@ -837,6 +837,138 @@ export function drawExpOrbs(ctx: CanvasRenderingContext2D, orbs: ExpOrb[]): void
   }
 }
 
+// --------------------------------------------------------------- portals ---
+
+/**
+ * Draws warp portals as tall, softly glowing dithered ovals: a light white/ice
+ * rim with a slow sky-and-ice swirl that stays airy through dithering instead of
+ * becoming a solid bright block. Call inside the camera-translated context,
+ * after tiles.
+ */
+export function drawPortals(
+  ctx: CanvasRenderingContext2D,
+  level: Level,
+  time: number,
+): void {
+  for (const portal of level.portals) {
+    const cx = portal.x + portal.w / 2;
+    const cy = portal.y + portal.h / 2;
+    const rx = portal.w / 2 - 1.5;
+    const ry = portal.h / 2 - 1.5;
+    const x0 = Math.floor(cx - rx - 2);
+    const x1 = Math.ceil(cx + rx + 2);
+    const y0 = Math.floor(cy - ry - 2);
+    const y1 = Math.ceil(cy + ry + 2);
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x + 0.5 - cx) / rx;
+        const dy = (y + 0.5 - cy) / ry;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 1.12 * 1.12) continue;
+        const d = Math.sqrt(d2);
+        const threshold = (BAYER4[y & 3][x & 3] + 0.5) / 16;
+        let color: string | null = null;
+
+        if (d > 0.96) {
+          // Sparse dithered halo that softly dissolves into the scene.
+          const strength = (1 - (d - 0.96) / 0.16) * 0.65;
+          if (strength < threshold) continue;
+          color = COLORS.mist;
+        } else {
+          const angle = Math.atan2(dy, dx);
+          if (d > 0.84) {
+            // Light rim: white alternating with ice, dithered toward the edge.
+            const spin = Math.floor((angle / (Math.PI * 2) + 0.5 + time * 0.25) * 12) % 2;
+            if (d > 0.91 && 0.35 + (d - 0.84) * 3 < threshold) continue;
+            color = spin === 0 ? COLORS.white : COLORS.ice;
+          } else {
+            // Bright swirling interior, dithered so the scene still shows through.
+            const core = 1 - d / 0.84;
+            const swirl = Math.sin(
+              d * 8 - time * 4.5 + angle * 2 + Math.sin(time * 2 + angle * 3) * 0.6,
+            );
+            if (core > 0.76) {
+              // Pulsing white-hot core with sparse ice pixels around it.
+              const pulse = 0.5 + 0.5 * Math.sin(time * 6 + d * 10);
+              if (pulse * 0.7 < threshold) continue;
+              color = pulse > 0.45 ? COLORS.white : COLORS.ice;
+            } else {
+              const coverage = (0.35 + 0.35 * core) * Math.min(1, (0.84 - d) * 5 + 0.25);
+              if (coverage < threshold) continue;
+              if (swirl > 0.68) color = COLORS.white;
+              else if (swirl > 0.12) color = COLORS.ice;
+              else color = COLORS.sky;
+            }
+          }
+        }
+        if (!color) continue;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // A few soft white/ice sparkles drifting around the rim.
+    for (let i = 0; i < 4; i++) {
+      const angle = time * (1.1 + (i % 2) * 0.35) + (i / 4) * Math.PI * 2;
+      const sx = Math.round(cx + Math.cos(angle) * (rx + 2));
+      const sy = Math.round(cy + Math.sin(angle) * (ry + 1));
+      const twinkle = Math.sin(time * 5 + i * 2.1);
+      if (twinkle < 0.35) continue;
+      ctx.fillStyle = twinkle > 0.8 ? COLORS.white : COLORS.ice;
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+  }
+}
+
+// -------------------------------------------------------- portal prompt ---
+
+// 5x5 up-arrow glyph stamped onto the "press Up" keycap above the hero.
+const UP_KEY_ARROW = ["..#..", ".###.", "#####", "..#..", "..#.."];
+
+/**
+ * Draws a small bouncing keycap with an up arrow above the hero's head while
+ * they stand in front of an unlocked warp portal. Call inside the
+ * camera-translated context, after drawing the hero.
+ */
+export function drawPortalPrompt(
+  ctx: CanvasRenderingContext2D,
+  player: Player,
+  time: number,
+): void {
+  const cx = Math.round(player.x);
+  const bob = Math.round(Math.sin(time * 6) * 1.5);
+  const x = cx - 5;
+  const y = Math.round(player.y) - PLAYER_SIZE.h - 21 + bob;
+  const w = 11;
+  const h = 11;
+
+  // Drop shadow, then a chunky ink-bordered night keycap with a lit top edge.
+  ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
+  ctx.fillRect(x + 1, y + 2, w, h);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = COLORS.night;
+  ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = COLORS.mist;
+  ctx.fillRect(x + 1, y + 1, w - 2, 1);
+  ctx.fillRect(x + 1, y + 1, 1, h - 2);
+  ctx.fillStyle = COLORS.steel;
+  ctx.fillRect(x + 1, y + h - 2, w - 2, 1);
+  ctx.fillRect(x + w - 2, y + 1, 1, h - 2);
+
+  // Up-arrow glyph, pulsing white/gold so it reads as "press now".
+  const arrowColor = Math.sin(time * 6) > 0.4 ? COLORS.white : COLORS.gold;
+  ctx.fillStyle = arrowColor;
+  const ax = x + 3;
+  const ay = y + 3;
+  UP_KEY_ARROW.forEach((row, ry) => {
+    for (let rx = 0; rx < row.length; rx++) {
+      if (row[rx] === "#") ctx.fillRect(ax + rx, ay + ry, 1, 1);
+    }
+  });
+}
+
 // --------------------------------------------------------- pixel font + HUD ---
 
 // Minimal 3x5 pixel font so HUD numbers and damage popups stay crisp at 320x180.
@@ -1041,6 +1173,22 @@ function drawMinimap(
   const mapY = panelY + MINIMAP_PAD;
 
   ctx.drawImage(minimap, panelX, panelY);
+
+  // Warp portals: small ice dots with a dark outline.
+  for (const portal of level.portals) {
+    const px = Math.min(
+      mapW - 2,
+      Math.max(0, Math.floor((portal.x + portal.w / 2) / (TILE * MINIMAP_TILE_PX))),
+    );
+    const py = Math.min(
+      mapH - 2,
+      Math.max(0, Math.floor((portal.y + portal.h / 2) / (TILE * MINIMAP_TILE_PX))),
+    );
+    ctx.fillStyle = "rgba(10, 10, 10, 0.85)";
+    ctx.fillRect(mapX + px - 1, mapY + py - 1, 4, 4);
+    ctx.fillStyle = COLORS.ice;
+    ctx.fillRect(mapX + px, mapY + py, 2, 2);
+  }
 
   // Player marker: a 2x2 white dot with a dark outline, clamped to the map.
   const markerX = Math.min(
