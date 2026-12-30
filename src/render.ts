@@ -1236,7 +1236,7 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   ctx.fillRect(x, y, w, h);
 
   // Title.
-  const title = "CHARACTER";
+  const title = "PAUSED";
   const titleScale = 2;
   const titleX = x + Math.round((w - pixelTextWidth(title, titleScale)) / 2);
   const titleY = y + 9;
