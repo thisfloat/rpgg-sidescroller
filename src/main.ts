@@ -33,6 +33,10 @@ import {
   drawHud,
   drawCoordOverlay,
   drawCharacterMenu,
+  characterMenuTabRects,
+  clampCharacterMenuStatsScroll,
+  CHARACTER_MENU_TABS,
+  type CharacterMenuTab,
   drawDevtoolsPanel,
   devtoolsButtonRects,
   devtoolsMapSelectRect,
@@ -216,6 +220,9 @@ async function start(): Promise<void> {
   let showDebug = false;
   let showCoords = false;
   let showMenu = false;
+  let menuTab: CharacterMenuTab = "character";
+  let menuTabHover = -1;
+  let menuStatsScroll = 0;
   let showDevtools = false;
   // Session totals shown on the game over screen (kept across respawns).
   let totalExpEarned = 0;
@@ -262,7 +269,7 @@ async function start(): Promise<void> {
       },
     },
   ];
-  const mouse = { x: -1, y: -1, clicked: false, moved: false };
+  const mouse = { x: -1, y: -1, clicked: false, moved: false, wheel: 0 };
   const updateMouse = (e: MouseEvent): void => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -278,6 +285,13 @@ async function start(): Promise<void> {
     updateMouse(e);
     mouse.clicked = true;
   });
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      mouse.wheel += e.deltaY;
+    },
+    { passive: true },
+  );
   let jumpLatch = false;
   let downLatch = false;
   let attackLatch = false;
@@ -425,6 +439,7 @@ async function start(): Promise<void> {
     gameOverAge = 0;
     gameOverHover = false;
     showMenu = false;
+    menuTabHover = -1;
     showDevtools = false;
     mapDropdownOpen = false;
     jumpLatch = false;
@@ -622,7 +637,7 @@ async function start(): Promise<void> {
         open: mapDropdownOpen,
         highlightedIndex: mapDropdownHighlight,
       });
-    } else if (showMenu) drawCharacterMenu(ctx, player);
+    } else if (showMenu) drawCharacterMenu(ctx, player, menuTab, menuTabHover, menuStatsScroll);
 
     if (gameOver) drawGameOver(ctx, gameOverStats, gameOverAge, gameOverHover);
   }
@@ -633,8 +648,10 @@ async function start(): Promise<void> {
 
     const clicked = mouse.clicked;
     const mouseMoved = mouse.moved;
+    const wheel = mouse.wheel;
     mouse.clicked = false;
     mouse.moved = false;
+    mouse.wheel = 0;
 
     // Game over: freeze the simulation and wait for RESPAWN (click or Enter/Space/R).
     if (gameOver) {
@@ -661,9 +678,16 @@ async function start(): Promise<void> {
       if (showDevtools) showMenu = false;
     }
     if (input.wasPressed("menu")) {
-      showMenu = !showMenu;
+      if (showMenu) {
+        showMenu = false;
+      } else {
+        showMenu = true;
+        showDevtools = false;
+        menuTab = "character";
+        menuTabHover = -1;
+        menuStatsScroll = 0;
+      }
       mapDropdownOpen = false;
-      if (showMenu) showDevtools = false;
     } else if (input.wasPressed("closeMenu")) {
       if (showDevtools && mapDropdownOpen) {
         mapDropdownOpen = false;
@@ -760,7 +784,38 @@ async function start(): Promise<void> {
         devtoolsItems.length,
         devtoolsScrollRow,
       );
+    } else if (showMenu) {
+      // Pause-menu tabs: click a tab or cycle with left/right.
+      const tabRects = characterMenuTabRects();
+      menuTabHover = tabRects.findIndex((rect) => pointInRect(mouse.x, mouse.y, rect));
+      canvas.style.cursor = menuTabHover >= 0 ? "pointer" : "default";
+      const tabCount = CHARACTER_MENU_TABS.length;
+      const tabIndex = Math.max(
+        0,
+        CHARACTER_MENU_TABS.findIndex((tab) => tab.id === menuTab),
+      );
+      if (input.wasPressed("left")) {
+        menuTab = CHARACTER_MENU_TABS[(tabIndex - 1 + tabCount) % tabCount].id;
+      }
+      if (input.wasPressed("right")) {
+        menuTab = CHARACTER_MENU_TABS[(tabIndex + 1) % tabCount].id;
+      }
+      if (clicked && menuTabHover >= 0) {
+        menuTab = CHARACTER_MENU_TABS[menuTabHover].id;
+      }
+      if (menuTab === "character") {
+        if (input.wasPressed("jump")) {
+          menuStatsScroll = clampCharacterMenuStatsScroll(menuStatsScroll - 1);
+        }
+        if (input.wasPressed("down")) {
+          menuStatsScroll = clampCharacterMenuStatsScroll(menuStatsScroll + 1);
+        }
+        if (wheel !== 0) {
+          menuStatsScroll = clampCharacterMenuStatsScroll(menuStatsScroll + Math.sign(wheel));
+        }
+      }
     } else {
+      menuTabHover = -1;
       canvas.style.cursor = "default";
     }
 

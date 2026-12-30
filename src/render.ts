@@ -1534,6 +1534,88 @@ export function drawLevelUpOverlay(ctx: CanvasRenderingContext2D, effects: Level
 
 // -------------------------------------------------------- character menu ---
 
+export type CharacterMenuTab = "character" | "audio" | "about";
+
+/** Tabs shown along the top of the pause menu, in order. */
+export const CHARACTER_MENU_TABS: readonly { id: CharacterMenuTab; label: string }[] = [
+  { id: "character", label: "STATS" },
+  { id: "audio", label: "AUDIO" },
+  { id: "about", label: "ABOUT" },
+];
+
+const CHARACTER_MENU_PANEL = {
+  w: 250,
+  h: 140,
+  padX: 10,
+  tabTop: 31,
+  tabH: 14,
+  tabGap: 4,
+  contentTop: 52,
+  footerInset: 23,
+} as const;
+
+interface CharacterMenuStatRow {
+  label: string;
+  value: string;
+  color: string;
+}
+
+const CHARACTER_MENU_STAT_BUILDERS: readonly ((player: Player) => CharacterMenuStatRow)[] = [
+  (player) => ({ label: "LEVEL", value: `${player.level}`, color: COLORS.gold }),
+  (player) => {
+    const hp = Math.max(0, Math.round(player.health));
+    const maxHp = Math.max(1, Math.round(player.maxHealth));
+    return {
+      label: "HP",
+      value: `${formatCompactNumber(hp)}/${formatCompactNumber(maxHp)}`,
+      color: COLORS.ember,
+    };
+  },
+  (player) => {
+    const mana = Math.max(0, Math.round(player.mana));
+    const maxMana = Math.max(1, Math.round(player.maxMana));
+    return {
+      label: "MANA",
+      value: `${formatCompactNumber(mana)}/${formatCompactNumber(maxMana)}`,
+      color: COLORS.sky,
+    };
+  },
+  (player) => {
+    const exp = Math.max(0, Math.round(player.exp));
+    const maxExp = Math.max(1, player.expToNextLevel);
+    return {
+      label: "EXP",
+      value: `${formatCompactNumber(exp)}/${formatCompactNumber(maxExp)}`,
+      color: COLORS.gold,
+    };
+  },
+  (player) => ({
+    label: "SWORD DAMAGE",
+    value: ATTACK.combo
+      .map((hit) => formatCompactNumber(Math.floor(player.baseAttackDamage * hit.damageMultiplier)))
+      .join("/"),
+    color: COLORS.cream,
+  }),
+  (player) => ({
+    label: "CHARGE DAMAGE",
+    value: [
+      formatCompactNumber(Math.floor(player.baseAttackDamage * CHARGE_ATTACK.damageMultiplier)),
+      formatCompactNumber(Math.floor(player.baseAttackDamage * CHARGE_ATTACK.strongDamageMultiplier)),
+    ].join("/"),
+    color: COLORS.gold,
+  }),
+  (player) => ({ label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice }),
+];
+
+export const CHARACTER_MENU_STATS_ROW_COUNT = CHARACTER_MENU_STAT_BUILDERS.length;
+export const CHARACTER_MENU_STATS_VISIBLE_ROWS = 5;
+
+/** Keeps the stats-list scroll offset within the scrollable row range. */
+export function clampCharacterMenuStatsScroll(scroll: number): number {
+  const max = Math.max(0, CHARACTER_MENU_STATS_ROW_COUNT - CHARACTER_MENU_STATS_VISIBLE_ROWS);
+  return Math.min(Math.max(0, Math.round(scroll)), max);
+}
+
 // 9x7 muted-speaker icon shown on the audio buttons.
 const MUTED_SPEAKER_ICON = [
   "...#.....",
@@ -1545,15 +1627,35 @@ const MUTED_SPEAKER_ICON = [
   "...#.....",
 ];
 
-/** Draws the Tab character-stats menu over a dimmed game view. */
-export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player): void {
+/** Screen-space rectangles of the pause-menu tabs (for mouse hit-testing). */
+export function characterMenuTabRects(): Rect[] {
+  const { w, h, padX, tabTop, tabH, tabGap } = CHARACTER_MENU_PANEL;
+  const x = Math.round((VIEW_W - w) / 2);
+  const y = Math.round((VIEW_H - h) / 2);
+  const tabW = Math.floor(
+    (w - padX * 2 - tabGap * (CHARACTER_MENU_TABS.length - 1)) / CHARACTER_MENU_TABS.length,
+  );
+  return CHARACTER_MENU_TABS.map((_, index) => ({
+    x: x + padX + index * (tabW + tabGap),
+    y: y + tabTop,
+    w: tabW,
+    h: tabH,
+  }));
+}
+
+/** Draws the Tab pause menu over a dimmed game view. */
+export function drawCharacterMenu(
+  ctx: CanvasRenderingContext2D,
+  player: Player,
+  activeTab: CharacterMenuTab = "character",
+  hoveredTab = -1,
+  statsScroll = 0,
+): void {
   // Dim the paused game behind the menu.
   ctx.fillStyle = "rgba(26, 28, 44, 0.78)";
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  // Two columns: character stats on the left, audio options + credits on the right.
-  const w = 250;
-  const h = 148;
+  const { w, h } = CHARACTER_MENU_PANEL;
   const x = Math.round((VIEW_W - w) / 2);
   const y = Math.round((VIEW_H - h) / 2);
 
@@ -1586,126 +1688,152 @@ export function drawCharacterMenu(ctx: CanvasRenderingContext2D, player: Player)
   ctx.fillRect(cx - 2, headerLineY, 4, 1);
   ctx.fillRect(cx - 1, headerLineY - 1, 2, 3);
 
-  const hp = Math.max(0, Math.round(player.health));
-  const maxHp = Math.max(1, Math.round(player.maxHealth));
-  const mana = Math.max(0, Math.round(player.mana));
-  const maxMana = Math.max(1, Math.round(player.maxMana));
-  const exp = Math.max(0, Math.round(player.exp));
-  const maxExp = Math.max(1, player.expToNextLevel);
-  const baseDamage = player.baseAttackDamage;
-  const rows: { label: string; value: string; color: string }[] = [
-    { label: "LEVEL", value: `${player.level}`, color: COLORS.gold },
-    {
-      label: "HP",
-      value: `${formatCompactNumber(hp)}/${formatCompactNumber(maxHp)}`,
-      color: COLORS.ember,
-    },
-    {
-      label: "MANA",
-      value: `${formatCompactNumber(mana)}/${formatCompactNumber(maxMana)}`,
-      color: COLORS.sky,
-    },
-    {
-      label: "EXP",
-      value: `${formatCompactNumber(exp)}/${formatCompactNumber(maxExp)}`,
-      color: COLORS.gold,
-    },
-    {
-      label: "SWORD DAMAGE",
-      value: ATTACK.combo
-        .map((hit) => formatCompactNumber(Math.floor(baseDamage * hit.damageMultiplier)))
-        .join("/"),
-      color: COLORS.cream,
-    },
-    {
-      label: "CHARGE DAMAGE",
-      value: [
-        formatCompactNumber(Math.floor(baseDamage * CHARGE_ATTACK.damageMultiplier)),
-        formatCompactNumber(Math.floor(baseDamage * CHARGE_ATTACK.strongDamageMultiplier)),
-      ].join("/"),
-      color: COLORS.gold,
-    },
-    { label: "MONSTER KILLS", value: `${player.kills}`, color: COLORS.ice },
-  ];
-
-  // Left column: stats list.
-  const statsX = x + 8;
-  const statsW = 140;
-  const labelX = statsX + 15;
-  const valueRight = statsX + statsW - 7;
-  const rowsTop = y + 35;
-  const footerLineY = y + h - 23;
-  const rowGap = 13;
-  rows.forEach((row, index) => {
-    const rowY = rowsTop + index * rowGap;
-    // Subtle dark band behind each row.
-    ctx.fillStyle = "rgba(26, 28, 44, 0.55)";
-    ctx.fillRect(statsX, rowY - 3, statsW, 11);
-    // Colored marker + label + right-aligned value.
-    ctx.fillStyle = row.color;
-    ctx.fillRect(statsX + 7, rowY + 1, 3, 3);
-    drawPixelText(ctx, row.label, labelX, rowY, COLORS.mist);
-    drawPixelText(ctx, row.value, valueRight - pixelTextWidth(row.value), rowY, row.color);
-  });
-
-  // Vertical divider between stats and audio options.
-  const dividerX = x + 156;
-  ctx.fillStyle = COLORS.steel;
-  ctx.fillRect(dividerX, rowsTop - 4, 1, footerLineY - 5 - (rowsTop - 4));
-
-  // Right column: audio heading and placeholder mute buttons.
-  const audioX = x + 164;
-  const audioW = 78;
-  drawPixelText(ctx, "AUDIO", audioX, rowsTop, COLORS.mist);
-  ctx.fillStyle = COLORS.steel;
-  ctx.fillRect(audioX + pixelTextWidth("AUDIO") + 6, rowsTop + 2, audioW - pixelTextWidth("AUDIO") - 6, 1);
-
-  const buttons = ["MUTE SOUND", "MUTE MUSIC"];
-  const btnH = 23;
-  buttons.forEach((label, index) => {
-    const btnY = y + 44 + index * 28;
-    // Drop shadow, outline and beveled dusk-blue button face.
-    ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
-    ctx.fillRect(audioX + 2, btnY + 2, audioW, btnH);
+  // Tab strip (arrow keys / click to switch).
+  characterMenuTabRects().forEach((rect, index) => {
+    const tab = CHARACTER_MENU_TABS[index];
+    const active = tab.id === activeTab;
+    const hovered = index === hoveredTab;
     ctx.fillStyle = COLORS.ink;
-    ctx.fillRect(audioX - 1, btnY - 1, audioW + 2, btnH + 2);
-    ctx.fillStyle = COLORS.dusk;
-    ctx.fillRect(audioX, btnY, audioW, btnH);
-    ctx.fillStyle = COLORS.sky;
-    ctx.fillRect(audioX, btnY, audioW, 1);
-    ctx.fillRect(audioX, btnY, 1, btnH);
-    ctx.fillStyle = COLORS.night;
-    ctx.fillRect(audioX, btnY + btnH - 1, audioW, 1);
-    ctx.fillRect(audioX + audioW - 1, btnY, 1, btnH);
-
-    // Centered muted-speaker icon + label. These buttons are visual placeholders for now.
-    const iconW = 9;
-    const iconGap = 4;
-    const contentW = iconW + iconGap + pixelTextWidth(label);
-    const contentX = audioX + Math.round((audioW - contentW) / 2);
-    const iconY = btnY + Math.round((btnH - MUTED_SPEAKER_ICON.length) / 2);
-    ctx.fillStyle = COLORS.gold;
-    MUTED_SPEAKER_ICON.forEach((line, row) => {
-      for (let col = 0; col < line.length; col++) {
-        if (line[col] === "#") ctx.fillRect(contentX + col, iconY + row, 1, 1);
-      }
-    });
-    drawPixelText(ctx, label, contentX + iconW + iconGap, btnY + Math.round((btnH - 5) / 2), COLORS.white);
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.fillStyle = active ? COLORS.dusk : hovered ? COLORS.steel : COLORS.ink;
+    ctx.fillRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
+    ctx.fillStyle = active ? COLORS.gold : hovered ? COLORS.sky : COLORS.steel;
+    ctx.fillRect(rect.x + 1, rect.y, rect.w - 2, active ? 2 : 1);
+    const labelY = rect.y + Math.round((rect.h - 5) / 2);
+    drawPixelText(
+      ctx,
+      tab.label,
+      rect.x + Math.round((rect.w - pixelTextWidth(tab.label)) / 2),
+      labelY,
+      active || hovered ? COLORS.white : COLORS.slate,
+      COLORS.ink,
+    );
   });
 
-  // Creator credit under the audio buttons.
-  const creditLineY = y + 100;
-  ctx.fillStyle = COLORS.steel;
-  ctx.fillRect(audioX, creditLineY, audioW, 1);
-  const madeBy = "MADE BY";
-  drawPixelText(ctx, madeBy, audioX + Math.round((audioW - pixelTextWidth(madeBy)) / 2), y + 104, COLORS.slate);
-  const author = "THISFLOAT";
-  drawPixelText(ctx, author, audioX + Math.round((audioW - pixelTextWidth(author)) / 2), y + 113, COLORS.gold);
+  const footerLineY = y + h - CHARACTER_MENU_PANEL.footerInset;
+  const contentTopY = y + CHARACTER_MENU_PANEL.contentTop;
 
-  // Footer divider + close hint.
+  if (activeTab === "character") {
+    const rows = CHARACTER_MENU_STAT_BUILDERS.map((build) => build(player));
+
+    // Single-column stats list with a compact scrollable viewport.
+    const rowGap = 12;
+    const statsX = x + 12;
+    const statsW = w - 24;
+    const labelX = statsX + 15;
+    const valueRight = statsX + statsW - 7;
+    const visibleRows = Math.min(CHARACTER_MENU_STATS_VISIBLE_ROWS, rows.length);
+    const blockH = (visibleRows - 1) * rowGap + 11;
+    const bandTop = contentTopY + Math.round((footerLineY - contentTopY - blockH) / 2);
+    const rowsTop = bandTop + 3;
+    const maxScroll = Math.max(0, rows.length - visibleRows);
+    const scroll = Math.min(clampCharacterMenuStatsScroll(statsScroll), maxScroll);
+
+    for (let visibleIndex = 0; visibleIndex < visibleRows; visibleIndex++) {
+      const rowIndex = scroll + visibleIndex;
+      const row = rows[rowIndex];
+      if (!row) break;
+      const rowY = rowsTop + visibleIndex * rowGap;
+      // Subtle dark band behind each row.
+      ctx.fillStyle = "rgba(26, 28, 44, 0.55)";
+      ctx.fillRect(statsX, rowY - 3, statsW, 11);
+      // Colored marker + label + right-aligned value.
+      ctx.fillStyle = row.color;
+      ctx.fillRect(statsX + 7, rowY + 1, 3, 3);
+      drawPixelText(ctx, row.label, labelX, rowY, COLORS.mist);
+      drawPixelText(ctx, row.value, valueRight - pixelTextWidth(row.value), rowY, row.color);
+    }
+
+    if (maxScroll > 0) {
+      // Scrollbar thumb beside the stats list.
+      const trackX = x + w - 8;
+      ctx.fillStyle = COLORS.ink;
+      ctx.fillRect(trackX, bandTop, 3, blockH);
+      const thumbH = Math.max(12, Math.round((blockH * visibleRows) / rows.length));
+      const thumbY = bandTop + Math.round((blockH - thumbH) * (scroll / maxScroll));
+      ctx.fillStyle = COLORS.steel;
+      ctx.fillRect(trackX, thumbY, 3, thumbH);
+
+      // Mini up/down arrow indicators above and below the scrollbar.
+      const drawScrollArrow = (arrowY: number, up: boolean, enabled: boolean): void => {
+        ctx.fillStyle = enabled ? COLORS.mist : COLORS.steel;
+        // Triangle: narrow tip row and 3px-wide base row.
+        const tipY = up ? arrowY : arrowY + 1;
+        const baseY = up ? arrowY + 1 : arrowY;
+        ctx.fillRect(trackX + 1, tipY, 1, 1);
+        ctx.fillRect(trackX, baseY, 3, 1);
+      };
+      drawScrollArrow(bandTop - 3, true, scroll > 0);
+      drawScrollArrow(bandTop + blockH, false, scroll < maxScroll);
+    }
+  } else if (activeTab === "audio") {
+    // Audio tab: placeholder mute buttons, stacked and centered.
+    const audioW = 104;
+    const audioX = x + Math.round((w - audioW) / 2);
+    const buttons = ["MUTE SOUND", "MUTE MUSIC"];
+    const btnH = 23;
+    const btnGap = 8;
+    const groupH = buttons.length * btnH + (buttons.length - 1) * btnGap;
+    const groupTop = contentTopY + Math.round((footerLineY - contentTopY - groupH) / 2);
+    buttons.forEach((label, index) => {
+      const btnY = groupTop + index * (btnH + btnGap);
+      // Drop shadow, outline and beveled dusk-blue button face.
+      ctx.fillStyle = "rgba(14, 15, 26, 0.55)";
+      ctx.fillRect(audioX + 2, btnY + 2, audioW, btnH);
+      ctx.fillStyle = COLORS.ink;
+      ctx.fillRect(audioX - 1, btnY - 1, audioW + 2, btnH + 2);
+      ctx.fillStyle = COLORS.dusk;
+      ctx.fillRect(audioX, btnY, audioW, btnH);
+      ctx.fillStyle = COLORS.sky;
+      ctx.fillRect(audioX, btnY, audioW, 1);
+      ctx.fillRect(audioX, btnY, 1, btnH);
+      ctx.fillStyle = COLORS.night;
+      ctx.fillRect(audioX, btnY + btnH - 1, audioW, 1);
+      ctx.fillRect(audioX + audioW - 1, btnY, 1, btnH);
+
+      // Centered muted-speaker icon + label. These buttons are visual placeholders for now.
+      const iconW = 9;
+      const iconGap = 4;
+      const contentW = iconW + iconGap + pixelTextWidth(label);
+      const contentX = audioX + Math.round((audioW - contentW) / 2);
+      const iconY = btnY + Math.round((btnH - MUTED_SPEAKER_ICON.length) / 2);
+      ctx.fillStyle = COLORS.gold;
+      MUTED_SPEAKER_ICON.forEach((line, row) => {
+        for (let col = 0; col < line.length; col++) {
+          if (line[col] === "#") ctx.fillRect(contentX + col, iconY + row, 1, 1);
+        }
+      });
+      drawPixelText(ctx, label, contentX + iconW + iconGap, btnY + Math.round((btnH - 5) / 2), COLORS.white);
+    });
+  } else {
+    // About tab: creator credit, centered.
+    const madeBy = "MADE BY";
+    const author = "THISFLOAT";
+    const authorScale = 2;
+    const creditH = 5 + 6 + 5 * authorScale;
+    const madeByY = contentTopY + Math.round((footerLineY - contentTopY - creditH) / 2);
+    const authorY = madeByY + 5 + 6;
+    const madeByX = x + Math.round((w - pixelTextWidth(madeBy)) / 2);
+    const madeByRight = madeByX + pixelTextWidth(madeBy);
+    ctx.fillStyle = COLORS.steel;
+    ctx.fillRect(x + 32, madeByY + 2, madeByX - 6 - (x + 32), 1);
+    ctx.fillRect(madeByRight + 6, madeByY + 2, x + w - 32 - (madeByRight + 6), 1);
+    drawPixelText(ctx, madeBy, madeByX, madeByY, COLORS.slate);
+    drawPixelText(
+      ctx,
+      author,
+      x + Math.round((w - pixelTextWidth(author, authorScale)) / 2),
+      authorY,
+      COLORS.gold,
+      COLORS.ink,
+      authorScale,
+    );
+  }
+
+  // Footer divider + navigation / close hint.
   ctx.fillStyle = COLORS.steel;
   ctx.fillRect(x + 12, footerLineY, w - 24, 1);
-  const hint = "TAB / ESC TO CLOSE";
+  const hint = "LEFT/RIGHT: TABS  UP/DOWN: SCROLL  TAB/ESC: CLOSE";
   const hintY = y + h - 16;
   drawPixelText(ctx, hint, x + Math.round((w - pixelTextWidth(hint)) / 2), hintY, COLORS.slate);
 }
