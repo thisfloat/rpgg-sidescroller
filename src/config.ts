@@ -283,14 +283,14 @@ export const MUSHROOM = {
 } as const;
 
 // Every time a mushroom spawns (first spawn and each respawn) it rolls a random
-// level in this inclusive range, and its stats are derived from the curves
-// below. Higher levels are rarer: each level above `min` has `weightFalloff`
-// times the weight of the level before it. With 0.4, levels 1-3 roll at roughly
-// 64% / 26% / 10%, so level 3 stays a rare sight. Lower it to make high levels
+// level within its map's inclusive range (`Level.monsterLevels` in level.ts),
+// and its stats are derived from the curves below. Higher levels are rarer:
+// each level above the map's `min` has `weightFalloff` times the weight of the
+// level before it. With 0.4, map 1's levels 1-3 roll at roughly
+// 64% / 26% / 10%, so level 3 stays a rare sight, and map 2's levels 4-9 roll
+// at roughly 60% / 24% / 10% / 4% / 1.5% / 0.6%. Lower it to make high levels
 // rarer still, or raise it toward 1 for a flatter spread.
 export const MUSHROOM_LEVEL_SPAWN = {
-  min: 1,
-  max: 3,
   weightFalloff: 0.4, // weight multiplier per level above min (0 = only min ever spawns)
 } as const;
 
@@ -306,14 +306,19 @@ export const MUSHROOM_LEVEL_CURVES = {
   walkSpeed: { base: MUSHROOM.walkSpeed, growth: 1.1 }, // 26 -> 28.6 -> 31.5 px/s
 } satisfies Record<string, GrowthCurve>;
 
+export interface MonsterLevelRange {
+  min: number;
+  max: number;
+}
+
 /**
  * Random level for a newly spawned mushroom, inclusive of the range bounds and
  * weighted so each level above `min` is `weightFalloff` times as likely as the
  * one before it.
  */
-export function randomMushroomLevel(): number {
-  const min = Math.max(1, Math.floor(MUSHROOM_LEVEL_SPAWN.min));
-  const max = Math.max(1, Math.floor(MUSHROOM_LEVEL_SPAWN.max));
+export function randomMushroomLevel(range: MonsterLevelRange): number {
+  const min = Math.max(1, Math.floor(range.min));
+  const max = Math.max(1, Math.floor(range.max));
   if (max <= min) return min;
   const falloff = Math.max(0, MUSHROOM_LEVEL_SPAWN.weightFalloff);
   const weights: number[] = [];

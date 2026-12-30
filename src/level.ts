@@ -1,4 +1,4 @@
-import { TILE } from "./config";
+import { TILE, type MonsterLevelRange } from "./config";
 
 export const EMPTY = 0;
 export const SOLID = 1;
@@ -25,6 +25,8 @@ export interface Level {
   spawn: { x: number; y: number }; // player hitbox bottom-center, world px
   enemySpawns: { x: number; y: number }[]; // mushroom feet, world px
   portals: Portal[];
+  /** Inclusive enemy-level range rolled for mushrooms spawned on this map. */
+  monsterLevels: MonsterLevelRange;
 }
 
 const SEGMENT_W = 20;
@@ -383,7 +385,7 @@ const MAP2_SEGMENTS: string[] = [
   `,
 ];
 
-function buildLevel(segments: string[]): Level {
+function buildLevel(segments: string[], monsterLevels: MonsterLevelRange): Level {
   const rows: string[] = [];
 
   segments.forEach((segment, index) => {
@@ -447,6 +449,7 @@ function buildLevel(segments: string[]): Level {
     spawn,
     enemySpawns,
     portals,
+    monsterLevels,
   };
 }
 
@@ -472,8 +475,8 @@ function linkPortals(levels: Level[], links: [number, number][]): void {
   }
 }
 
-const map1 = buildLevel(MAP1_SEGMENTS);
-const map2 = buildLevel(MAP2_SEGMENTS);
+const map1 = buildLevel(MAP1_SEGMENTS, { min: 1, max: 3 });
+const map2 = buildLevel(MAP2_SEGMENTS, { min: 4, max: 9 });
 
 // The tile grid can't express a 50 px offset, so nudge map 2's starting
 // portal backward from its `W` marker before portals are linked.

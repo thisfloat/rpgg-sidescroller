@@ -8,6 +8,7 @@ import {
   PLAYER_SIZE,
   VIEW_H,
   VIEW_W,
+  randomMushroomLevel,
 } from "./config";
 import { Input } from "./input";
 import { LEVELS, Level, Portal } from "./level";
@@ -192,7 +193,7 @@ async function start(): Promise<void> {
   const spawnEnemy = (slotIndex: number): void => {
     const slot = enemySlots[slotIndex];
     const enemy = new Mushroom();
-    enemy.spawnAt(slot.x, slot.y);
+    enemy.spawnAt(slot.x, slot.y, randomMushroomLevel(level.monsterLevels));
     enemy.spawnIndex = slot.index;
     enemies.push(enemy);
   };

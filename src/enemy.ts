@@ -7,7 +7,6 @@ import {
   mushroomGoldReward,
   mushroomMaxHealth,
   mushroomWalkSpeed,
-  randomMushroomLevel,
 } from "./config";
 import { Level, ONEWAY, SOLID, isSolid, tileAt } from "./level";
 import type { Rect } from "./player";
@@ -115,7 +114,7 @@ export class Mushroom {
     };
   }
 
-  spawnAt(x: number, y: number, level: number = randomMushroomLevel()): void {
+  spawnAt(x: number, y: number, level: number): void {
     this.x = x;
     this.y = y;
     this.vx = 0;
